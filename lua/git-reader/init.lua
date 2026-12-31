@@ -34,7 +34,7 @@ end
 local function add_maps(p,groups)
   local function action(key) return ui.safe(function() dispatch(key) end) end
   if p.kind~='Path' and p.kind~='Draft' then
-    local research={'批注与 AI',{'m','写批注',action('m')}}
+    local research={'Notes & AI',{'m','Add note',action('m')}}
     if p.peek or p.kind=='Commit' or p.kind=='File' then
       p.show_notes=ui.safe(function()
         local r=session.get()
@@ -42,16 +42,16 @@ local function add_maps(p,groups)
         if p.results and not item then return ui.notify('没有选中条目') end
         annotations(r,item and item.id or p.id)
       end)
-      research[#research+1]={'M','本次提交的批注',p.show_notes}
+      research[#research+1]={'M','Commit notes',p.show_notes}
     end
-    research[#research+1]={'a','编辑 AI 草稿',action('a')}
+    research[#research+1]={'a','Edit AI prompt',action('a')}
     if p.show_notes and p.kind~='File' then
-      research[#research+1]={prefix..'M','全仓库批注'}
+      research[#research+1]={prefix..'M','All notes'}
     end
     groups[#groups+1]=research
   end
-  groups[#groups+1]={'导航',{'b','返回上一级',action('b')},{'q',nil,action('b')},
-    p.kind=='File' and {'p','阅读路径',action('j')} or {prefix..'j','阅读路径'}}
+  groups[#groups+1]={'Navigation',{'b','Back',action('b')},{'q',nil,action('b')},
+    p.kind=='File' and {'p','Reading path',action('j')} or {prefix..'j','Reading path'}}
   help.bind(p.buf,p.kind,groups,p)
 end
 
@@ -99,22 +99,21 @@ local function list_page(r,kind,title,accept,extras,peek)
     if item then accept(item,p) end
   end)
   local search=function() ui.search(p,choose) end
-  local enter=({History='查看提交', ['File History']='查看文件改动', Evolution='查看相关改动',
-    Files='打开只读文件', Changes='打开只读文件', Path='跳到此位置', Notes='回到批注位置'})[kind]
-  local groups={{'浏览',{'<CR>',enter or '打开选中项',choose},
-    {'/','筛选列表',search},{'i',nil,search}}}
+  local enter=({History='Open commit', ['File History']='Open file diff', Evolution='Open matching hunks',
+    Files='Open read-only file', Changes='Open read-only file', Path='Jump to step', Notes='Jump to note'})[kind]
+  local groups={{'Browse',{'<CR>',enter or 'Open selection',choose},
+    {'/','Filter list',search},{'i',nil,search}}}
   if peek then
     p.choose=choose
     p.note=ui.safe(function() preview_note(p) end)
     p.note_key=prefix..'m'
-    table.insert(groups[1],{'p','开关右侧预览',function() p.show=not p.show; ui.preview(p) end})
-    table.insert(groups[1],{'Ctrl-W l','进入右侧预览'})
+    table.insert(groups[1],{'p','Toggle preview',function() p.show=not p.show; ui.preview(p) end})
     api.nvim_create_autocmd('CursorMoved',{buffer=p.buf,callback=function() ui.preview(p) end})
     api.nvim_create_autocmd('BufWinLeave',{buffer=p.buf,callback=function()
       vim.schedule(function() if not ui.visible(p) then ui.hide_preview(p) end end)
     end})
   end
-  table.insert(groups[1],{'<C-u>','清空筛选',function() ui.filter(p,'') end})
+  table.insert(groups[1],{'<C-u>',nil,function() ui.filter(p,'') end,'Clear filter'})
   if extras then vim.list_extend(groups,extras(p)) end
   add_maps(p,groups)
   ui.lines(p.buf,{'  正在读取…'})
@@ -146,21 +145,28 @@ local function peek(r,isfile)
   end
 end
 
+local actions={
+  v='Commit history', h='File history', l='Line history', d='Changed files', f='All files at revision',
+  s='Open worktree', ['[']='Previous commit', [']']='Next commit',
+  b='Back', S='Previous source', c='Previous commit view', o='First commit view',
+  j='Reading path', a='AI prompt', m='Add note', M='All notes',
+}
+
 local function keys(spec)
   local g={spec[1]}
   for i=2,#spec do
     local key,text,call=unpack(spec[i])
-    g[#g+1]={key,text,ui.safe(type(call)=='function' and call or function() dispatch(call or key) end)}
+    g[#g+1]={key,text,ui.safe(type(call)=='function' and call or function() dispatch(call or key) end),actions[call]}
   end
   return g
 end
 
 local function reading_keys()
-  return keys({'提交',{'J','下一条提交',']'},{'K','上一条提交','['}})
+  return keys({'Commits',{'J','Next commit',']'},{'K','Previous commit','['}})
 end
 
 local function file_keys()
-  return keys({'文件',{'d','本次变更文件'},{'f','同版本全部文件'},{'s','进入 Worktree'}})
+  return keys({'Files',{'d','Changed files'},{'f','All files at revision'},{'s','Open worktree'}})
 end
 
 local function open_item(item,p)
@@ -200,15 +206,15 @@ history=function(r,ctx,path,range)
   if range then title=title..'  L'..range end
   local p=list_page(r,label,title,open_item,function(page)
     local browse=reading_keys()
-    browse[#browse+1]={'L','加载更多历史',function()
+    browse[#browse+1]={'L','Load more commits',function()
       if page.more then fetch(page,5000) end
     end}
-    browse[#browse+1]={'G','打开 SHA 或 ref',ui.safe(function()
+    browse[#browse+1]={'G','Open SHA or ref',ui.safe(function()
       local ref=fn.input('Commit / ref > ')
       if ref~='' then commit(r,git.resolve(r.root,ref)) end
     end)}
     if range then
-      browse[#browse+1]={'F','查后续修改或删除',ui.safe(function() forward(r,ctx,range) end)}
+      browse[#browse+1]={'F','Trace later changes',ui.safe(function() forward(r,ctx,range) end)}
     end
     return {browse,file_keys()}
   end,peek(r,false))
@@ -249,7 +255,7 @@ local function display(p,model,anchor)
   p.parent,p.parents=model.parent,model.parents
   local label=model.focus and (model.focus.ranges and 'Hunk' or 'File') or 'Full'
   p.title='Commit  '..short(p.id)..(p.parent and '  ← '..short(p.parent) or '  · root')
-  if p.focus then p.title=p.title..'  '..label..'  '..p.focus.path..'  ·  Tab 切换' end
+  if p.focus then p.title=p.title..'  '..label..'  '..p.focus.path..'  ·  Tab Toggle diff' end
   p.detail=p.list and (p.index..'/'..#p.list.results) or ''
   ui.bar(p)
   ui.lines(p.buf,model.lines)
@@ -302,12 +308,12 @@ commit=function(r,id,list,index,anchor)
       if choice and ui.visible(p) then load_patch(p,choice) end
     end)
   end
-  local diff=keys({'浏览',{'<CR>','打开此行的文件',function()
+  local diff=keys({'Browse',{'<CR>','Open file at line',function()
     local ctx=session.context(r,p)
     if ctx.path then preview(r,ctx) else files(r,p.id,true,p) end
-  end},{'P','切换父提交',parents}})
+  end},{'P','Choose parent',parents}})
   if focus then
-    diff[#diff+1]={'<Tab>','切换聚焦与完整提交',ui.safe(function() toggle(p) end)}
+    diff[#diff+1]={'<Tab>','Toggle full diff',ui.safe(function() toggle(p) end)}
   end
   add_maps(p,{diff,reading_keys(),file_keys()})
   if cached and cached.focus==focus and cached.id==id and not cached.truncated then
@@ -338,13 +344,13 @@ end
 
 preview=function(r,ctx)
   local p=session.push(r,{kind='File',id=ctx.id,path=ctx.path,
-    title='File  '..short(ctx.id)..'  ·  只读预览  '..ctx.path})
+    title='File  '..short(ctx.id)..'  ·  Read-only  '..ctx.path})
   ui.lines(p.buf,{'  正在读取…'})
-  add_maps(p,{keys({'浏览',{'H','文件历史','h'},{'L','行或选区演进','l'},
-    {'f','同版本全部文件'},{'s','进入 Worktree'},
+  add_maps(p,{keys({'Browse',{'H','File history','h'},{'L','Line history','l'},
+    {'f','All files at revision'},{'s','Open worktree'},
     {prefix..'s',nil,'s'},{prefix..'f',nil,'f'},{prefix..'h',nil,'h'},{prefix..'l',nil,'l'}})})
   vim.keymap.set('x','L',ui.safe(function() dispatch('l',true) end),
-    {buffer=p.buf,nowait=true,desc='选区演进'})
+    {buffer=p.buf,nowait=true,desc='Selection history'})
   run(p,{'cat-file','blob',ctx.id..':'..ctx.path},function(data)
     if data:find('\0',1,true) then
       ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})
@@ -373,7 +379,7 @@ end
 files=function(r,id,changed,from)
   local kind=changed and 'Changes' or 'Files'
   local p=list_page(r,kind,kind..'  '..short(id),function(row) preview(r,row) end,
-    function() return {keys({'文件',{'s','进入 Worktree'}})} end,peek(r,true))
+    function() return {keys({'Files',{'s','Open worktree'}})} end,peek(r,true))
   p.id=id
   if not changed then
     run(p,{'ls-tree','-r','-z','--name-only',id},function(data)
@@ -402,20 +408,20 @@ local function path_list(r)
     rows[#rows+1]={text=('%02d  %s'):format(i,page.title),index=i}
   end
   assert(#rows>0,'尚未进入阅读路径')
-  local p=list_page(r,'Path','阅读路径',function(row) session.back(r,row.index) end)
+  local p=list_page(r,'Path','Reading path',function(row) session.back(r,row.index) end)
   fill(p,rows)
   ui.cursor(p,#rows)
 end
 
 annotations=function(r,id)
-  local title=id and ('批注  '..short(id)) or '批注  ·  全仓库'
+  local title=id and ('Notes  '..short(id)) or 'Notes  ·  All commits'
   local p=list_page(r,'Notes',title,function(row)
     local ctx=row.anchor
     if ctx.commit then commit(r,ctx.commit,nil,nil,ctx)
     elseif ctx.path then preview(r,ctx)
     else commit(r,ctx.id) end
   end,function(page)
-    return {keys({'批注',{'e','编辑 Markdown',function()
+    return {keys({'Notes',{'e','Edit Markdown',function()
       local item=ui.item(page)
       if not item then return end
       api.nvim_create_autocmd('BufEnter',{buffer=page.buf,once=true,callback=function()
@@ -423,24 +429,38 @@ annotations=function(r,id)
         fill(page,notes.list(page.repo,id))
       end})
       vim.cmd('tabedit '..fn.fnameescape(item.file))
+    end},{'dd','Delete note',function()
+      local item=ui.item(page)
+      if not item then return end
+      local prompt='Permanently delete this note?\n'..fn.strcharpart(item.text,0,120)
+      if fn.confirm(prompt,'&Cancel\n&Delete',1,'Question')~=2 then return end
+      notes.delete(r,item)
+      -- A note may also appear in an earlier list on the navigation stack.
+      for _,view in ipairs(r.stack) do
+        if view.kind=='Notes' then
+          local row=ui.row(view)
+          fill(view,vim.tbl_filter(function(n) return n.file~=item.file end,view.items))
+          ui.cursor(view,row)
+        end
+      end
     end}})}
   end)
-  p.empty='  暂无批注，按 b 返回后用 m 添加'
+  p.empty='  No notes. Go back with b and add one with m.'
   fill(p,notes.list(r,id))
 end
 
 local function draft(r,ctx,selection)
   local id=ctx.commit or ctx.id
   local p=session.push(r,{kind='Draft',id=id,ctx=ctx,agent=agent.name,command=agent.command,
-    title='AI 草稿  '..short(id)..'  ·  '..agent.name,detail='未发送'})
+    title='AI draft  '..short(id)..'  ·  '..agent.name,detail='Not sent'})
   local function copy()
     local lines=api.nvim_buf_get_lines(p.buf,0,-1,false)
     fn.setreg('"',lines,'l')
     if fn.has('clipboard')==1 then fn.setreg('+',lines,'l') end
     vim.notify('已复制草稿')
   end
-  local send=p.agent=='gp' and '放入新 gp.nvim 对话' or '启动 '..p.agent..' 并发送草稿'
-  add_maps(p,{keys({'编辑草稿',{'C',send,function() agent.open(p) end},{'Y','复制整份草稿',copy}})})
+  local send=p.agent=='gp' and 'Send to gp.nvim' or 'Send to '..p.agent
+  add_maps(p,{keys({'Draft',{'C',send,function() agent.open(p) end},{'Y','Copy prompt',copy}})})
   ui.lines(p.buf,{'  正在准备上下文…'})
   local args={'show','--no-ext-diff','--no-textconv','--no-show-signature','--format=fuller',id,'--'}
   if ctx.path then args[#args+1]=ctx.path end
@@ -451,7 +471,7 @@ local function draft(r,ctx,selection)
     vim.bo[p.buf].modifiable=true
     vim.bo[p.buf].undolevels=100
     p.ready=true
-    p.detail='未发送 · C '..send
+    p.detail='Not sent · C '..send
     ui.bar(p)
     ui.cursor(p,4)
   end
@@ -552,12 +572,6 @@ dispatch=function(key,visual)
   end
 end
 
-local actions={
-  v='提交历史', h='文件历史', l='行演进', d='变更文件', f='版本全部文件',
-  s='进入完整源码', ['[']='上一条提交', [']']='下一条提交',
-  b='返回上一级', S='上一个源码版本', c='上一个研究的提交', o='回到起点',
-  j='阅读路径', a='AI 草稿', m='添加批注', M='查找批注',
-}
 function M.open(ref)
   local r=session.get()
   if ref and ref~='' then
@@ -581,7 +595,7 @@ function M.setup(opts)
     end
   end
   api.nvim_create_user_command('GitReader',ui.safe(function(args) M.open(args.args) end),
-    {nargs='?',desc='历史阅读 [branch / commit]',force=true})
+    {nargs='?',desc='Browse history [branch / commit]',force=true})
   local tools={'Neotree','LeaderfFile'}
   api.nvim_create_user_command('GitReaderSource',ui.safe(function(args)
     local tool=args.args
@@ -594,7 +608,7 @@ function M.setup(opts)
     local r=session.get()
     local p=session.current(r)
     source(r,session.context(r,p),p,after)
-  end),{nargs='?',desc='切到当前版本的 Worktree',complete=function() return tools end,force=true})
+  end),{nargs='?',desc='Open worktree for this revision',complete=function() return tools end,force=true})
   api.nvim_create_user_command('GitReaderCommit',ui.safe(function(args)
     local r=session.get()
     commit(r,git.resolve(r.root,args.args))

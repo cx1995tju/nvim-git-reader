@@ -143,8 +143,38 @@ local function test()
   press('mSecond note<CR><Tab>')
   assert(label(0,row):find('2 · Second note'))
   press('M')
-  assert(#page('Notes').items==2)
+  local notes=page('Notes')
+  assert(#notes.items==2)
+  press('gh')
+  assert(text():find('dd +Delete note') and text():find('e +Edit Markdown'),text())
+  press('q')
+  local confirm=fn.confirm
+  local calls,choice=0,1
+  fn.confirm=function(prompt,options,default)
+    calls=calls+1
+    assert(prompt:find('Second note') and options:find('Cancel') and default==1)
+    return choice
+  end
+  ui.filter(notes,'Second')
+  local selected=assert(ui.item(notes)).file
+  press('dd')
+  assert(calls==1 and #notes.items==2 and fn.filereadable(selected)==1)
+  choice=2
+  press('dd')
+  assert(calls==2 and #notes.items==1 and fn.filereadable(selected)==0)
+  assert(notes.query=='Second' and #notes.results==0)
+  press('dd')
+  assert(calls==2)
+  fn.confirm=confirm
+  press('<C-u>')
+  assert(#notes.results==1 and text():find('Edited note'))
   press('b')
+  page('Commit')
+  assert(label(0,row):find('Edited note') and not label(0,row):find('Second note'))
+  press('b')
+  preview(page('Evolution'))
+  assert(label(list.buf,1):find('批注 1') and label(list.pbuf,row):find('Edited note'))
+  press('<CR>')
   page('Commit')
   press('a')
   page('Draft')
@@ -168,6 +198,23 @@ local function test()
   assert(fn.expand('%:t')=='b file.txt' and fn.line('.')==40)
   reader.action('b')
   page('Commit')
+  reader.action('M')
+  local all=page('Notes')
+  ui.filter(all,'File note')
+  local matches=#all.results
+  assert(fn.search('File note','cw')>0)
+  local last=assert(ui.item(all)).file
+  fn.confirm=function() return 2 end
+  press('dd')
+  fn.confirm=confirm
+  assert(fn.filereadable(last)==0 and #all.results==matches-1)
+  press('b')
+  page('Commit')
+  assert(label(0,fn.line('.'))=='')
+  press('M')
+  assert(#page('Notes').items==0)
+  press('b')
+  page('Commit')
   local detected
   api.nvim_create_autocmd('FileType',{pattern='org',callback=function(ev)
     detected=api.nvim_buf_get_lines(ev.buf,0,1,false)[1]
@@ -181,7 +228,7 @@ local function test()
   assert(fn.expand('%:t')=='note.org' and fn.filereadable(fn.expand('%:p'))==0)
   assert(vim.bo.buftype=='nofile' and not vim.bo.modifiable and not vim.bo.modeline)
   press('gh')
-  assert(not text():find('Space fv') and text():find('H +文件历史') and text():find('L +行或选区演进'))
+  assert(not text():find('Space fv') and text():find('H +File history') and text():find('L +Line history'))
   press('qH')
   page('File History')
   press('bf')

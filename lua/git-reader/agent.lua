@@ -42,7 +42,7 @@ local function launch(p, root, argv)
   local opts={cwd=root,on_exit=vim.schedule_wrap(function(_,code)
     if p.terminal~=b then return end
     p.terminal=nil
-    bar(p,'已退出 '..code..' · C 重新发送')
+    bar(p,'Exited '..code..' · C Send again')
   end)}
   local ok,job=pcall(function()
     vim.cmd('tcd '..fn.fnameescape(root))
@@ -63,9 +63,9 @@ local function launch(p, root, argv)
   vim.wo.number=false
   vim.wo.relativenumber=false
   vim.wo.winbar='%#Title# '..p.agent:gsub('%%','%%%%')..'  '..p.id:sub(1,10)..
-    ' %* %= Ctrl-\\ Ctrl-N  →  b 返回草稿 '
-  vim.keymap.set('n','b',back,{buffer=b,desc='返回 Git Reader 草稿'})
-  bar(p,'C 返回对话')
+    ' %* %= b Back to draft '
+  vim.keymap.set('n','b',back,{buffer=b,desc='Return to Git Reader draft'})
+  bar(p,'C Resume chat')
   vim.cmd.startinsert()
 end
 
@@ -92,7 +92,7 @@ function M.open(p)
   bar(p,'正在准备源码…')
   local ok,err=pcall(git.worktree,p.repo,p.id,vim.schedule_wrap(ui.safe(function(root,failure)
     p.starting=nil
-    bar(p,'未发送')
+    bar(p,'Not sent')
     if failure then error(failure,0) end
     if not ui.visible(p) or api.nvim_get_current_win()~=p.win or
         api.nvim_buf_get_changedtick(p.buf)~=tick or vim.fn.mode():sub(1,1)=='i' then
@@ -102,7 +102,7 @@ function M.open(p)
   end)))
   if not ok then
     p.starting=nil
-    bar(p,'未发送')
+    bar(p,'Not sent')
     error(err,0)
   end
 end

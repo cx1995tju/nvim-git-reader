@@ -1,16 +1,9 @@
 local api = vim.api
 local M = {}
 
-local aliases = {['<Tab>']='Tab', ['<CR>']='Enter', ['<C-u>']='Ctrl-U'}
-local names = {
-  History='提交历史', ['File History']='文件历史', Evolution='行演进',
-  Commit='提交详情', File='只读文件', Preview='右侧预览', Changes='变更文件',
-  Files='版本文件', Notes='批注', Draft='AI 草稿', Path='阅读路径',
-}
+local aliases = {['<Tab>']='Tab', ['<CR>']='Enter'}
 local function visible(key,p)
   if not p then return true end
-  if key=='Ctrl-W l' then return p.pwin~=nil end
-  if key=='<C-u>' then return p.query~='' end
   if key=='L' and p.commits then return p.more end
   if key=='P' then return p.parents and #p.parents>1 end
   if (key=='J' or key=='K') and p.kind=='Commit' then return p.list~=nil end
@@ -26,7 +19,7 @@ local function labels(groups,p)
     for i=2,#group do
       local key,text,cb=unpack(group[i])
       -- Configurations can scope or remove the global prefix mappings.
-      local mapped=cb or key:match('^Ctrl%-W') or vim.fn.maparg(key,'n')~=''
+      local mapped=cb or vim.fn.maparg(key,'n')~=''
       if text and mapped and visible(key,p) then
         key=aliases[key] or key:gsub('<leader>',function() return leader==' ' and 'Space ' or leader end)
         if key=='b' then key='b / q' end
@@ -67,13 +60,13 @@ local function show(title,groups,p)
   local width=math.max(40,unpack(vim.tbl_map(vim.fn.strdisplaywidth,lines)))+3
   width=math.min(width,vim.o.columns-4)
   local height=math.min(#lines,math.max(1,vim.o.lines-5))
-  local heading=' '..title..' · '..(names[title] or 'Git Reader')..' '
+  local heading=' Git Reader · '..title..' '
   if vim.fn.strdisplaywidth(heading)>width then heading=' '..title..' ' end
   local w=api.nvim_open_win(b,true,{
     relative='editor',style='minimal',border='rounded',width=width,height=height,
     row=math.max(0,math.floor((vim.o.lines-height-3)/2)),col=math.floor((vim.o.columns-width)/2),
     title=heading, title_pos='center',
-    footer=' ? Quickstart     q 关闭速查 ',footer_pos='right',
+    footer=' ? Quickstart     q Close ',footer_pos='right',
   })
   vim.wo[w].wrap=true
   vim.wo[w].cursorline=false
@@ -92,12 +85,12 @@ end
 function M.bind(buf,title,groups,p)
   for _,group in ipairs(groups) do
     for i=2,#group do
-      local key,text,cb=unpack(group[i])
+      local key,text,cb,desc=unpack(group[i])
       if cb then
-        vim.keymap.set('n',key,cb,{buffer=buf,nowait=true,silent=true,desc=text or key})
+        vim.keymap.set('n',key,cb,{buffer=buf,nowait=true,silent=true,desc=text or desc or key})
       end
     end
   end
-  vim.keymap.set('n','gh',function() show(title,groups,p) end,{buffer=buf,nowait=true,desc='Git Reader · 速查'})
+  vim.keymap.set('n','gh',function() show(title,groups,p) end,{buffer=buf,nowait=true,desc='Git Reader · Help'})
 end
 return M

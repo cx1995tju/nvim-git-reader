@@ -1,113 +1,130 @@
-*git-reader.txt*    Git Reader                                    *git-reader*
+*git-reader.txt*    Git Reader                                   *git-reader*
 
 Quickstart                               *git-reader-quickstart* *gr-start*
 
-  普通文件中用 Space fv 开始。进入 Git Reader 后，按 gh 查看当前页
-  的快捷键。按 ? 打开本页，:helpclose 关闭。下文假设 <leader> 是空格。
+  Open a file in a Git repository. These examples use Space as <leader>.
+  Press gh for shortcuts on the current page, then ? for this guide.
+  Close this guide with :helpclose.
 
-先选入口 ~
-  Space fvv    History         从整个分支挑一条提交
-  Space fvh    File History    只看当前文件的改动
-  Space fvl    Evolution       追踪当前行或选区的演进
+Choose a starting point ~
+  Space fvv    History         Browse commits on the current branch
+  Space fvh    File History    Follow changes to the current file
+  Space fvl    Evolution       Trace a line or visual selection
 
-读提交，再回到原处 ~
+Read a commit and return ~
   History  ── Enter ──>  Commit  ── Enter ──>  File
-  提交历史 <─── b ─────  提交详情 <─── b ─────  只读文件
+           <─── b ─────          <─── b ─────
 
-  1. 在列表按 / 输入 SHA 或标题片段，Esc 保留筛选。按 Enter 看提交。
-  2. 在 + 行按 Enter 看提交后的文件，在 - 行看父版本。
-  3. 读完按 b 回到原改动。J 看下一条，K 看上一条，再按 b 回到列表。
+  1. Press / and type part of a SHA or subject. Esc keeps the filter.
+     Press Enter to read the selected commit.
+  2. Press Enter on a + line to read the new file or on a - line to read
+     the parent version.
+  3. Press b to return to that change. J and K follow the filtered list.
+     Press b again to return to the list.
 
-从 File 继续追踪 ~
-  H    查看文件历史。Enter 只看这个文件的改动。
-  L    查看行或选区的演进。Enter 只看相关 hunk。
-  Tab  在上述两种提交详情中展开完整提交，再按一次回原位置。
+Trace a change from File ~
+  H    Open file history. Enter shows the diff for that file.
+  L    Trace the current line or selection. Enter shows matching hunks.
+  Tab  In either focused diff, toggle the full commit and return.
 
-  阅读同版本其他文件见 |gr-browse|。返回任意一层见 |gr-path|。
-  写批注或提问见 |gr-evidence|。另见 |gr-commands| 和 |gr-storage|。
+  See |gr-browse| for page shortcuts and |gr-path| for navigation.
+  For notes and AI, see |gr-evidence|. See also |gr-commands| and |gr-storage|.
 
-按页面查键                                                     *gr-browse*
+Page shortcuts                                                   *gr-browse*
 
-列表与右侧 Preview ~
-  /          筛选列表。也可按 i。提交支持 SHA、标题和作者。
-  Ctrl-N/P   输入时移动选择。Enter 打开，Esc 保留筛选。
-  Ctrl-U     回到列表后清空筛选。
-  p          在列表开关预览。Ctrl-W l 进入右侧，Ctrl-W h 回到左侧。
-  Enter      在右侧打开左侧选中项。q 或 p 只关闭右侧预览。
+Lists and Preview ~
+  /          Filter the list. The i key also works. Match commits by SHA,
+             subject or author. Only loaded entries are searched.
+  p          Toggle the preview beside the list.
+  Enter      In Preview, open the selected item. q or p closes Preview.
 
-History · 提交历史 / File History · 文件历史 / Evolution · 行演进 ~
-  Enter      打开选中提交，范围与预览相同。
-  J / K      在结果中选择下一条或上一条。筛选仅覆盖已加载的提交。
-  L          有更多历史时继续加载。在 File 页面，L 用于追踪行演进。
-  G          输入 SHA 或 ref，直接打开完整提交。
-  F          在 Evolution 选择追踪终点，查后续修改或删除候选。
-             移动、重写和删除可能有歧义，请核对 diff。
+History, File History and Evolution ~
+  Enter      Open the commit at the scope shown in Preview.
+  J / K      Select the next or previous commit.
+  L          Load more commits when available.
+  G          Open a full commit by SHA or ref.
+  F          In Evolution, choose a later ref to find edits or deletions.
+             Check the diff to distinguish a deletion from a move or rewrite.
 
-Commit · 提交详情 ~
-  Enter      从 diff 行打开对应版本的文件。
-  J / K      从列表进入时，沿筛选结果继续读下一条或上一条。
-  Tab        在聚焦与完整提交间切换。行号无法匹配时展示该文件 diff。
-  P          合并提交可选择父提交，默认比较第一个父提交。
+Commit ~
+  Enter      Open the file at the current diff line.
+  J / K      Read the next or previous commit in the filtered list.
+  Tab        Toggle the full diff from File History or Evolution. If a line
+             cannot be matched, Git Reader shows the entire file diff.
+  P          Choose a merge parent. The first parent is the default.
 
-  在历史列表和 Commit 都可以按 d 查本次变更文件，按 f 查同版本
-  全部文件。选择文件后按 Enter 只读打开，按 s 进入 Worktree。
+  In history lists and Commit, d lists changed files and f lists all files
+  at the revision. Press Enter to read a file or s to open a worktree.
 
-File · 只读文件 ~
-  H          文件历史，跟随 Git 识别出的重命名。
-  L          当前行或选区演进。普通工作区有未提交的增删行时，
-             请在历史文件中确认行号。
-  f          搜索该版本的全部文件。
-  s          进入同版本的 Worktree，保留文件和光标位置。
-  p          打开阅读路径。在列表页面，p 用于开关右侧预览。
+File (read-only) ~
+  H          Follow file history across renames detected by Git.
+  L          Trace a line or selection. Unsaved or uncommitted changes can
+             shift line numbers. Check them against the committed file.
+  f          Find another file at this revision.
+  s          Open a worktree at the same file and cursor position.
+  p          Show the reading path. In a list, p toggles Preview instead.
 
-返回与跳转                                                       *gr-path*
+Navigation                                                         *gr-path*
 
-  b 或 q     从阅读页面退一级。速查按 q、Esc 或 gh 关闭。
-  Space fvv  回到分支历史列表，保留筛选和选择。
-  Space fvj  查看阅读路径，Enter 跳回任意一层。在 File 中可直接按 p。
+  b or q     Go back one step.
+  Space fvv  Return to History with the previous filter and selection.
+  Space fvj  Show the reading path. Press Enter to jump to a step.
 
-  下表是插件默认的 <leader>fv 尾键。本机配置可按页面精简映射。
-  在专用页面优先使用 gh 中的短键。Worktree 和 Fugitive 保留原有局部键。
+  Default suffixes after <leader>fv are listed below. Local configuration
+  may limit them by page. Use gh for page shortcuts. Worktree and Fugitive
+  buffers keep their normal local mappings.
 
-  v         分支历史               h / l     文件历史 / 行演进
-  d / f     变更文件 / 全部文件    s         进入 Worktree
-  [ / ]     上一条 / 下一条提交    j         阅读路径
-  S / c     上次源码 / 上次提交    b / o     退一级 / 起点提交
-  m / M     添加 / 搜索批注        a         编辑 AI 草稿
+  v         Commit history         h / l     File / line history
+  d / f     Changed / all files    s         Open worktree
+  [ / ]     Previous / next commit j         Reading path
+  S / c     Previous source / commit view    b / o   Back / first commit
+  m / M     Add / find notes       a         AI prompt
 
-批注与 AI                                                    *gr-evidence*
+Notes and AI                                                   *gr-evidence*
 
-  m          写批注，Enter 保存，Esc 取消。历史列表显示批注数，
-             可定位的行显示最新摘要。复制源码不会带上批注。
-  M          查看当前提交的批注。/ 筛选，Enter 回跳，e 编辑 Markdown。
-  Space fvM  在 History 重新读取全仓库批注，包括其他进程的修改。
+  m          Add a note. Enter saves, Esc cancels. History shows counts.
+             Line summaries show the latest note without changing the text.
+  M          Show notes for the selected commit.
+  Space fvM  In History, reload notes for the repository.
 
-  a          从提交或只读文件生成草稿。普通文件或选区用 Space fva。
-  Y          在草稿的 Normal 模式复制全文。
-  C          检查问题和上下文后发送。默认在研究提交的 Worktree 中
-             用只读沙箱启动 Codex CLI。配置 agent = "gp" 时打开对话。
-  Ctrl-\ Ctrl-N 后按 b 从终端返回草稿，再按 C 回到运行中的会话。
+In Notes ~
+  /          Filter notes by commit, path or text.
+  Enter      Jump to the original location.
+  e          Edit the Markdown file. Keep the first line for navigation.
+  dd         Permanently delete the selected note after confirmation.
+             Cancel is the default. This removes only its local Markdown file.
 
-命令                                                         *gr-commands*
+AI prompts ~
+  a          Prepare a prompt from a commit or file. In a regular file,
+             use Space fva on a line or selection.
+  Y          Copy the draft in Normal mode.
+  C          Send the reviewed prompt. By default, Codex CLI runs in the
+             commit's worktree with a read-only sandbox. The gp agent
+             opens a gp.nvim chat instead.
+  In terminal Normal mode, b returns to the draft. C resumes the chat.
 
-  :GitReader [ref]             从分支、tag 或提交开始
-  :GitReaderCommit {ref}       直接打开完整提交
-  :GitReaderSource             切换到当前版本的 Worktree
-  :GitReaderSource Neotree     切换后打开文件树
-  :GitReaderSource LeaderfFile 切换后搜索文件
+Commands                                                       *gr-commands*
 
-只读文件与 Worktree                                           *gr-storage*
+  :GitReader [ref]              Start at a branch, tag or commit
+  :GitReaderCommit {ref}        Open a full commit
+  :GitReaderSource              Open the current revision in a worktree
+  :GitReaderSource Neotree      Open the file tree after switching
+  :GitReaderSource LeaderfFile  Find files after switching
 
-  File 使用虚拟路径，从 Git 对象读取内容。文件类型插件可以工作。
-  跨文件链接、项目索引和文件树需要真实路径时按 s。等顶部显示
-  Source 和提交号后，再使用 Neo-tree、LeaderF 等工具。Space fvb 返回。
-  在 Fugitive blame 按 Space fvs 可进入该行所属提交的源码。
+Files and worktrees                                             *gr-storage*
 
-  进入完整源码或启动 CLI 才创建或复用 detached worktree。退出后
-  保留目录。用 git worktree list 检查，关闭对应 Tab 并确认无需保留
-  本地内容后，可用 git worktree remove <路径> 清理。
+  File reads Git objects into a virtual buffer with filetype detection.
+  Press s for real paths, cross-file links, indexes and file trees. Wait
+  for Source and the commit ID before using Neo-tree or LeaderF. Use
+  Space fvb to return. From Fugitive blame, Space fvs opens the revision
+  that introduced the selected line.
 
-  stdpath('cache')/git-reader/     默认 Worktree 目录，可配置 worktree_dir
-  stdpath('data')/git-reader/      本地 Markdown 批注，保留首行定位数据
+  Opening a worktree or starting a CLI creates or reuses a detached
+  worktree. Git Reader keeps it for reuse. Inspect with git worktree list.
+  Close related tabs and check for local changes before removing one
+  with git worktree remove <path>.
+
+  stdpath('cache')/git-reader/     Default worktrees, set via worktree_dir
+  stdpath('data')/git-reader/      Local Markdown notes
 
 vim:tw=78:ts=8:noet:ft=help:norl:

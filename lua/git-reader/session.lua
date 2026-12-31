@@ -247,7 +247,7 @@ function M.source(r,ctx,after)
     local page=snapshot('Source')
     page.id,page.root,page.title=ctx.id,root,'Source  '..ctx.id:sub(1,10)
     vim.t.git_reader_commit=ctx.id
-    vim.wo.winbar='%#Title# Source '..ctx.id:sub(1,10)..' %* %f %=%#Special# <leader>fvb 返回 %*'
+    vim.wo.winbar='%#Title# Source '..ctx.id:sub(1,10)..' %* %f %=%#Special# <leader>fvb Back %*'
     hide_reader(r)
     if current and current.kind=='File' then
       -- A preview upgraded to its real file occupies one navigation step.

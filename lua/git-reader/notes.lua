@@ -67,6 +67,27 @@ function M.list(repo,id)
   return vim.tbl_map(function(item) return vim.tbl_extend('force',{},item) end,index(repo)[id] or {})
 end
 
+-- Delete only the selected Markdown file, never a path from its metadata.
+function M.delete(repo,item)
+  local path=item.file
+  assert(vim.fs.dirname(path)==directory(repo.key) and path:match('%.md$'),'Invalid note path')
+  for _,buf in ipairs(api.nvim_list_bufs()) do
+    if api.nvim_buf_get_name(buf)==path and vim.bo[buf].modified then
+      error('Save or discard your changes to this note before deleting it.',0)
+    end
+  end
+  local ok,err=vim.uv.fs_unlink(path)
+  if not ok then error('Could not delete note. '..err,0) end
+  if repo.notes then
+    local id=item.anchor.commit or item.id
+    local group=repo.notes[id] or {}
+    for i,note in ipairs(group) do
+      if note.file==path then table.remove(group,i); break end
+    end
+    if #group==0 then repo.notes[id]=nil end
+  end
+end
+
 function M.clear(buf)
   api.nvim_buf_clear_namespace(buf,ns,0,-1)
 end

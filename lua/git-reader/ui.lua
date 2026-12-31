@@ -55,11 +55,11 @@ function M.bar(p)
   local detail=p.detail or ''
   if p.results then
     detail=(#p.query>0 and ('/'..p.query..'  ') or '')..#p.results..'/'..#p.items..
-      (p.more and '  L 更多' or '')..(p.loading and '  …' or '')
+      (p.more and '  L More' or '')..(p.loading and '  …' or '')
   end
   local text=M.clean(p.title..'  '..detail):gsub('%%','%%%%')
   if p.preparing then text='正在准备 Worktree  '..p.preparing..' …' end
-  vim.wo[p.win].winbar='%#Title# Git Reader %*  '..text..' %=%#Special# gh 速查 %*'
+  vim.wo[p.win].winbar='%#Title# Git Reader %*  '..text..' %=%#Special# gh Help %*'
 end
 
 function M.style(p)
@@ -109,7 +109,7 @@ local function open_preview(p)
   local wo=vim.wo[w]
   wo.wrap,wo.number,wo.relativenumber=false,false,false
   wo.signcolumn,wo.foldenable,wo.cursorline='no',false,false
-  wo.winbar='%#Title# Preview %* %= Ctrl-W h 返回列表  %#Special#gh 速查 %*'
+  wo.winbar='%#Title# Preview %* %= %#Special#gh Help %*'
   local function back()
     if M.visible(p) then api.nvim_set_current_win(p.win) end
   end
@@ -119,9 +119,9 @@ local function open_preview(p)
     M.hide_preview(p)
   end
   require('git-reader.help').bind(b,'Preview',{
-    {'浏览',{'<CR>','打开左侧选中项',function() back(); p.choose() end}},
-    {'批注',{'m','写批注',p.note},{p.note_key,nil,p.note},{'M','本次提交的批注',p.show_notes}},
-    {'导航',{'Ctrl-W h','回到左侧列表'},{'p',nil,close},{'q','关闭右侧预览',close}}})
+    {'Browse',{'<CR>','Open selection',function() back(); p.choose() end}},
+    {'Notes',{'m','Add note',p.note},{p.note_key,nil,p.note},{'M','Commit notes',p.show_notes}},
+    {'Navigation',{'p',nil,close},{'q','Close preview',close}}})
   -- A user can close the split or reuse it for an unrelated file.
   api.nvim_create_autocmd('BufWinLeave',{buffer=b,once=true,callback=function()
     if p.pbuf==b then
@@ -169,8 +169,8 @@ function M.note(target,save)
   local wo=vim.wo[w]
   wo.number,wo.relativenumber,wo.signcolumn=false,false,'no'
   wo.wrap,wo.cursorline=true,true
-  wo.winbar='%#Title# 添加批注 %*  '..M.clean(target):gsub('%%','%%%%')..
-    ' %= %#Special#Enter 保存   Esc 取消 %*'
+  wo.winbar='%#Title# Add note %*  '..M.clean(target):gsub('%%','%%%%')..
+    ' %= %#Special#Enter Save   Esc Cancel %*'
   local function finish(write)
     if write then
       local body=table.concat(api.nvim_buf_get_lines(b,0,-1,false),' ')
@@ -211,7 +211,9 @@ function M.filter(p,query,keep)
     lines[i]=item.text
     if old and old.key==item.key then idx=i end
   end
-  if #lines==0 then lines[1]=p.loading and '  正在读取…' or (p.empty or '  无匹配结果') end
+  if #lines==0 then
+    lines[1]=p.loading and '  Loading…' or (#p.items==0 and p.empty or '  No matches')
+  end
   M.lines(p.buf,lines)
   api.nvim_buf_clear_namespace(p.buf,ns,0,-1)
   if p.commits then
@@ -250,7 +252,7 @@ function M.search(p,accept)
   local width=math.min(72,api.nvim_win_get_width(p.win)-5)
   local w=api.nvim_open_win(b,true,{relative='editor',style='minimal',row=vim.o.lines-5,
     col=math.max(0,math.floor((vim.o.columns-width)/2)-1),width=width,height=1,
-    border='rounded',title=' Find  ·  Enter 打开  Esc 保留筛选 ',zindex=60})
+    border='rounded',title=' Find  ·  Enter Open  Esc Keep filter ',zindex=60})
   local function update()
     if not api.nvim_buf_is_valid(b) then return end
     local q=api.nvim_buf_get_lines(b,0,1,false)[1] or ''
