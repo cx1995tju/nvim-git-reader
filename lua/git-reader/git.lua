@@ -155,30 +155,32 @@ function M.patch(id, parent, paths)
 end
 
 -- Parse -z raw records instead of guessing filenames from quoted diff headers.
-function M.files(raw, id, parent)
+local function records(tokens,id,parent,bounded)
   local files = {}
-  local tokens = vim.split(raw, '\0', {plain=true,trimempty=true})
   local i = 1
-  while i <= #tokens do
+  while i < #tokens and tokens[i]:sub(1,1)==':' do
     local status = assert(tokens[i]:match(' (%u)%d*$'))
     local old, new = tokens[i+1], tokens[i+1]
     i = i + 2
     if status == 'R' or status == 'C' then new = tokens[i]; i = i + 1 end
+    if not new or (bounded and i>#tokens) then break end
     local deleted = status == 'D'
     files[#files+1] = { id = deleted and parent or id, path = deleted and old or new,
       old = old, new = new, status = status, line = 1,
       text = status .. '  ' .. (old ~= new and (old .. ' → ') or '') .. new }
   end
+  return files,i
+end
+
+function M.files(raw,id,parent)
+  local files=records(vim.split(raw,'\0',{plain=true}),id,parent)
   return files
 end
 
-function M.parse(data, id, parent)
-  if data == '' then return {}, {}, {} end
-  local split = assert(data:find('\0\0', 1, true), '无法解析 Git diff-tree')
-  local files = M.files(data:sub(1,split-1),id,parent)
+local function patch_lines(data,files,id,parent)
   local locations,lines = {},{}
   local file, oldline, newline, n = nil, nil, nil, 0
-  for line in data:sub(split+2):gmatch('([^\n]*)\n') do
+  for line in data:gmatch('([^\n]*)\n') do
     if line:match('^diff %-%-git ') then
       n = n + 1
       file, oldline, newline = files[n], nil, nil
@@ -201,7 +203,49 @@ function M.parse(data, id, parent)
       end
     end
   end
-  return files, locations, lines
+  return locations,lines
+end
+
+function M.parse(data, id, parent)
+  if data == '' then return {}, {}, {} end
+  local split = assert(data:find('\0\0', 1, true), '无法解析 Git diff-tree')
+  local files = M.files(data:sub(1,split-1),id,parent)
+  return files,patch_lines(data:sub(split+2),files,id,parent)
+end
+
+-- --raw -z, --stat and the patch use the same file order. A displayed
+-- diffstat path can be abbreviated, quoted or a compressed rename.
+function M.preview(data,id)
+  local parents,header,body=data:match('^([^%z]*)%z([^%z]*)%z(.*)$')
+  if not parents then return vim.split(data:gsub('%z',' '),'\n',{plain=true}),{} end
+  local parent=parents:match('^%x+')
+  local lines=vim.split(header,'\n',{plain=true})
+  local tokens=vim.split(body:gsub('^%-%-%-\n',''),'\0',{plain=true})
+  local files,i=records(tokens,id,parent,true)
+  local locations={}
+  if #files==0 then return lines,locations end
+  lines[#lines+1]='---'
+  if not tokens[i+1] then
+    -- A bounded preview can end inside the raw file list or diffstat.
+    for _,file in ipairs(files) do
+      lines[#lines+1]=file.text:gsub('%c',' ')
+      locations[#lines]=file
+    end
+    return lines,locations
+  end
+  local start=#lines
+  vim.list_extend(lines,vim.split(tokens[i],'\n',{plain=true}))
+  for n,file in ipairs(files) do
+    if not (lines[start+n] or ''):find(' | ',1,true) then break end
+    locations[start+n]=file
+  end
+  local patch=tokens[i+1]:match('^(.*\n)') or ''
+  local at,diff=patch_lines(patch,files,id,parent)
+  for n,line in ipairs(diff) do
+    lines[#lines+1]=line
+    locations[#lines]=at[n]
+  end
+  return lines,locations
 end
 
 -- Reverse blame reports the last surviving commit. Its "previous" field in

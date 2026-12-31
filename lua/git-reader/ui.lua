@@ -90,7 +90,7 @@ local function cancel_preview(p)
     pcall(p.preview_job.kill,p.preview_job,15)
     p.preview_job=nil
   end
-  p.preview_item,p.preview_model=nil,nil
+  p.preview_item,p.preview_model,p.preview_locations=nil,nil,nil
 end
 
 function M.hide_preview(p)
@@ -124,10 +124,11 @@ local function open_preview(p)
     M.hide_preview(p)
   end
   require('git-reader.help').bind(b,'Preview',{
-    {'Browse',{'<CR>','Open selection',function() back(); p.choose() end}},
+    {'Browse',{'<CR>','Open file at line',p.open_preview_line}},
     {'Notes',{'m','Add note',p.note},{p.note_key,nil,p.note},
       {'M','Commit notes',p.show_notes},{'N','All notes',p.all_notes}},
-    {'Navigation',{'p',nil,close},{'q','Close preview',close},{'R','Reading path',p.reading_path}}})
+    {'Navigation',{'p',nil,close},{'b','Close preview',close},{'q',nil,close},
+      {'R','Reading path',p.reading_path}}})
   -- A user can close the split or reuse it for an unrelated file.
   api.nvim_create_autocmd('BufWinLeave',{buffer=b,once=true,callback=function()
     if p.pbuf==b then
@@ -139,6 +140,8 @@ end
 
 function M.preview(p)
   if not M.visible(p) or not p.peek then return end
+  local restore=p.return_preview
+  p.return_preview=nil
   if not p.show then M.hide_preview(p); return end
   local row=M.item(p)
   if not p.pwin then
@@ -156,17 +159,27 @@ function M.preview(p)
   api.nvim_buf_clear_namespace(b,ns,0,-1)
   if not row then M.lines(b,{}); return end
   M.lines(b,{'  …'})
+  if restore and restore.item==row and api.nvim_get_current_win()==p.win then
+    api.nvim_set_current_win(p.pwin)
+  else
+    restore=nil
+  end
   vim.defer_fn(function()
     if tick~=p.tick or not M.visible(p) or not api.nvim_buf_is_valid(b) then return end
-    p.preview_job=p.peek(row,function(lines,syntax,ready,model)
+    p.preview_job=p.peek(row,function(lines,syntax,ready,model,locations)
       if tick~=p.tick or not api.nvim_buf_is_valid(b) then return end
       p.preview_job=nil
       p.preview_ready,p.preview_model=ready,model
+      p.preview_locations=model and model.locations or locations
       M.lines(b,lines)
       if model then M.commit_header(b) end
       notes.preview(p)
       vim.bo[b].syntax=syntax or ''
-      api.nvim_win_set_cursor(p.pwin,{model and model.row or 1,0})
+      if restore and ready then
+        api.nvim_win_call(p.pwin,function() fn.winrestview(restore.view) end)
+      else
+        api.nvim_win_set_cursor(p.pwin,{model and model.row or 1,0})
+      end
     end)
   end,90)
 end

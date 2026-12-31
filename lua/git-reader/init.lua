@@ -43,18 +43,17 @@ local function add_maps(p,groups)
         annotations(r,item and item.id or p.id)
       end)
       research[#research+1]={'M','Commit notes',p.show_notes}
-    end
-    research[#research+1]={'a','Edit AI prompt',action('a')}
-    if p.show_notes and p.kind~='File' then
       p.all_notes=action('M')
       research[#research+1]={'N','All notes',p.all_notes}
     end
+    research[#research+1]={'a','Edit AI prompt',action('a')}
     groups[#groups+1]=research
   end
   local nav={'Navigation',{'b','Back',action('b')},{'q',nil,action('b')}}
-  if p.kind~='Path' and p.kind~='Draft' then
+  if p.kind~='Draft' then
     p.reading_path=action('j')
-    nav[#nav+1]={p.kind=='File' and 'p' or 'R','Reading path',p.reading_path}
+    nav[#nav+1]={'R',p.kind=='Path' and 'Close path' or 'Reading path',p.reading_path}
+    if p.kind=='File' then nav[#nav+1]={'p',nil,p.reading_path} end -- legacy alias
   end
   groups[#groups+1]=nav
   help.bind(p.buf,p.kind,groups,p)
@@ -96,6 +95,19 @@ local function preview_note(p)
   annotate(p.repo,ctx)
 end
 
+local function open_preview_line(p,choose)
+  local item,row=ui.item(p),fn.line('.')
+  if not item or item~=p.preview_item or p.preview_ready==false then
+    return ui.notify('Preview is loading')
+  end
+  local at=p.preview_locations and p.preview_locations[row]
+  if item.path then at={id=item.id,path=item.path,line=row} end
+  if at then p.return_preview={item=item,view=fn.winsaveview()} end
+  api.nvim_set_current_win(p.win)
+  if at then return preview(p.repo,at) end
+  choose()
+end
+
 local function list_page(r,kind,title,accept,extras,peek)
   local p=session.push(r,{kind=kind,title=title,items={},results={},query='',loading=true,peek=peek})
   p.show=api.nvim_win_get_width(p.win)>=100
@@ -109,7 +121,7 @@ local function list_page(r,kind,title,accept,extras,peek)
   local groups={{'Browse',{'<CR>',enter or 'Open selection',choose},
     {'/','Filter list',search},{'i',nil,search}}}
   if peek then
-    p.choose=choose
+    p.open_preview_line=ui.safe(function() open_preview_line(p,choose) end)
     p.note=ui.safe(function() preview_note(p) end)
     p.note_key=prefix..'m'
     table.insert(groups[1],{'p','Toggle preview',function() p.show=not p.show; ui.preview(p) end})
@@ -139,10 +151,14 @@ local function peek(r,isfile)
       end,true)
     end
     local args=isfile and {'cat-file','blob',item.id..':'..item.path} or
-      {'show','--no-show-signature','--no-ext-diff','--no-textconv','--stat','--patch',
+      {'show','--no-show-signature','--no-ext-diff','--no-textconv','--raw','-z','--stat','--patch',
         '--diff-merges=first-parent','-M','--no-relative','--src-prefix=a/','--dst-prefix=b/',
-        '--format=%h  %as  %an%n%n%s%n',item.id,'--'}
+        '--format=%P%x00%h  %as  %an%n%n%s%n',item.id,'--'}
     return git.job(r.root,args,function(data,err)
+      if not isfile and not err then
+        local lines,locations=git.preview(data,item.id)
+        return done(lines,'diff',true,nil,locations)
+      end
       local out=err or data
       if out:find('\0',1,true) then return done({'  Binary'}) end
       done(split(out),not isfile and 'diff' or '',not err or nil)
@@ -172,6 +188,12 @@ end
 
 local function file_keys()
   return keys({'Files',{'d','Changed files'},{'f','All files at revision'},{'s','Open worktree'}})
+end
+
+local function trace_keys(p)
+  vim.keymap.set('x','L',ui.safe(function() dispatch('l',true) end),
+    {buffer=p.buf,nowait=true,desc='Selection history'})
+  return keys({'Trace',{'H','File history','h'},{'L','Line history','l'}})
 end
 
 local function open_item(item,p)
@@ -322,7 +344,7 @@ commit=function(r,id,list,index,anchor)
   if focus then
     diff[#diff+1]={'<Tab>','Toggle full diff',ui.safe(function() toggle(p) end)}
   end
-  add_maps(p,{diff,reading_keys(),file_keys()})
+  add_maps(p,{diff,reading_keys(),trace_keys(p),file_keys()})
   if cached and cached.focus==focus and cached.id==id and not cached.truncated then
     p.narrow=cached
     display(p,cached)
@@ -353,11 +375,7 @@ preview=function(r,ctx)
   local p=session.push(r,{kind='File',id=ctx.id,path=ctx.path,
     title='File  '..short(ctx.id)..'  ·  Read-only  '..ctx.path})
   ui.lines(p.buf,{'  正在读取…'})
-  add_maps(p,{keys({'Browse',{'H','File history','h'},{'L','Line history','l'},
-    {'f','All files at revision'},{'s','Open worktree'},
-    {prefix..'s',nil,'s'},{prefix..'f',nil,'f'},{prefix..'h',nil,'h'},{prefix..'l',nil,'l'}})})
-  vim.keymap.set('x','L',ui.safe(function() dispatch('l',true) end),
-    {buffer=p.buf,nowait=true,desc='Selection history'})
+  add_maps(p,{trace_keys(p),file_keys()})
   run(p,{'cat-file','blob',ctx.id..':'..ctx.path},function(data)
     if data:find('\0',1,true) then
       ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})
@@ -508,7 +526,6 @@ local function jump(r,key)
   if key=='b' then
     if #r.stack==0 then return ui.notify('没有上一级') end
     return session.back(r)
-  elseif key=='j' then return path_list(r)
   elseif key=='o' then
     for i,page in ipairs(r.stack) do
       if page.kind=='Commit' then return session.back(r,i) end
@@ -538,6 +555,15 @@ local function source(r,ctx,p,after)
 end
 
 dispatch=function(key,visual)
+  if key=='j' then
+    local r,resumed=session.resume_path()
+    if not r then return ui.notify('No active reading path') end
+    if r.stack[#r.stack].kind=='Path' then
+      if not resumed then session.back(r) end
+      return
+    end
+    return path_list(r)
+  end
   local r=session.get()
   local p=session.current(r)
   if key=='v' then
@@ -547,7 +573,7 @@ dispatch=function(key,visual)
   end
   if key=='M' then return annotations(r) end
   if key=='[' or key==']' then return step(r,p,key==']' and 1 or -1) end
-  if key:match('^[bjSoc]$') then return jump(r,key) end
+  if key:match('^[bSoc]$') then return jump(r,key) end
 
   local first,last=fn.line('.'),fn.line('.')
   if visual then

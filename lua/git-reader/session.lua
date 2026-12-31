@@ -36,6 +36,25 @@ function M.current(r)
   return nil
 end
 
+-- The original editing tab stays open while reading. Only resume a session
+-- started from this tab and buffer, never one for another checkout.
+function M.resume_path()
+  local current=sessions[tab()]
+  if current and M.current(current) then return current end
+  local selected,latest
+  for _,r in pairs(sessions) do
+    local p=r.stack[#r.stack]
+    if p and (r==current or (r.origin.tab==tab() and r.origin.buf==api.nvim_get_current_buf()))
+        and ui.visible(p) and (not latest or p.tab>latest.tab) then
+      selected,latest=r,p
+    end
+  end
+  if latest then
+    api.nvim_set_current_win(latest.win)
+    return selected,true
+  end
+end
+
 local function save(r)
   local p=M.current(r)
   if not p then return end
