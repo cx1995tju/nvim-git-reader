@@ -1,0 +1,89 @@
+*git-reader.txt*    Git Reader                              *git-reader*
+
+Quickstart                               *git-reader-quickstart* *gr-start*
+
+  在 Git 仓库中打开文件。以下示例假设 <leader> 是空格。
+  专用页面按 gh 查看速查，再按 ? 打开本页。用 :helpclose 关闭帮助。
+
+读一条提交，再回到原位置 ~
+  1. 按 Space fvv 打开 History。按 / 输入短 SHA 或标题片段，
+     例如 fix。按 Esc 保留筛选，Ctrl-U 清空筛选。
+  2. 用 j k 选提交，Enter 看 diff。按 d 查变更文件，f 查全部文件。
+  3. 在 diff 的 + 行按 Enter 看提交后的文件，在 - 行看父版本。
+  4. 按 b 回原 hunk，J 看下一条，K 看上一条。Space fvv 回到列表。
+
+查同一版本的其他文件 ~
+  快速预览    Space fvf 搜索该版本，Enter 读文件，b 逐级返回。
+  完整源码    Space fvs 进入 Worktree。等顶部显示 Source 和提交号，
+              再用 Neo-tree 或 LeaderF。Space fvb 回到原阅读位置。
+
+继续追踪 ~
+  Space fvl   查当前行的演进。按 F 选终点分支，查修改或删除候选。
+  Space fvj   查看阅读路径，Enter 跳回任意一层。
+  m           在 diff 行写批注，Enter 保存。Space fvM 查找并回跳。
+  Space fva   编辑 AI 草稿。Y 复制，C 启动默认的 Codex CLI 并发送。
+
+  详情见 |gr-browse|、|gr-path|、|gr-evidence|、|gr-storage|。
+
+命令                                                        *gr-commands*
+
+  :GitReader [ref]           从分支、tag 或提交开始阅读
+  :GitReaderCommit {ref}     直接打开一个提交
+  :GitReaderSource           进入当前版本的 Worktree，同 <leader>fvs
+  :GitReaderSource Neotree   切换完成后打开文件树
+  :GitReaderSource LeaderfFile
+                             切换完成后搜索文件
+
+列表与 diff                                                   *gr-browse*
+
+  / 或 i        模糊查找 SHA、标题、作者或文件路径
+  Ctrl-N/P      输入时移动选择，Enter 打开，Esc 保留筛选
+  Ctrl-U        在列表中清空筛选
+  p             开关右侧预览分屏
+  Ctrl-W l/h    移到预览 / 返回列表，两个窗口可独立滚动
+  Enter / q     在预览窗口打开选中项 / 关闭预览
+  m             给当前行添加批注，Enter 保存，Esc 取消
+                在提交列表或预览摘要上按 m 批注整个提交
+  L / G         加载更多历史 / 输入 SHA 或 ref 直接打开
+  d / f         变更文件 / 该版本全部文件
+  P             在 merge diff 选择 parent，默认第一个
+  s             在列表或 diff 中进入完整源码
+  b / q         返回上一层
+
+导航                                                           *gr-path*
+
+  下列尾键统一接在 <leader>fv 后。完整源码和 Fugitive 使用原有局部键。
+
+  v             打开或回到 History，保留筛选和选择
+  h / l         文件历史 / 当前行或选区的演进
+  d / f / s     变更文件 / 版本全部文件 / 进入完整源码
+  [ / ]         上一条 / 下一条提交
+  b / S / c     退一级 / 上个源码位置 / 上一个研究的提交
+  o / j         起点提交 / 打开阅读路径，Enter 跳回
+  m / M         添加 / 搜索批注，Enter 回到锚点，e 编辑 Markdown
+  a             将当前行或选区与 Git 证据放入可编辑的 AI 草稿
+
+行历史与 AI                                                 *gr-evidence*
+
+  在历史文件按 <leader>fvl，Enter 看修改记录。按 F 输入终点分支，
+  检查可能替换或删除该行的提交。用 diff 核实移动、重写和删除。
+  在 Fugitive blame 按 <leader>fvs 可进入该行所属提交的源码。
+  在 Commit 按 a，或在文件按 <leader>fva，补充问题并检查草稿。
+  Y 复制全文。Normal 模式按 C 启动 Codex CLI 并发送当前草稿。
+  Codex 默认在研究提交的 Worktree 中以只读沙箱运行。
+  终端中 Ctrl-\ Ctrl-N 后按 b 返回草稿，C 回到还在运行的会话。
+  如果配置 agent = "gp"，C 将草稿放入 gp.nvim 新对话。
+
+存储                                                         *gr-storage*
+
+  普通预览和编辑草稿直接读 Git 对象。进入完整源码或启动 CLI 才
+  创建或复用 detached worktree。<leader>fvb 回原位置。
+  在预览中用 <leader>fvf 查历史文件。要用 LeaderF 或 Neo-tree
+  浏览该版本，先按 <leader>fvs，等顶部出现 Source 和提交号后再调用。
+  退出后保留 worktree，使用 git worktree list 检查。关闭相关 Tab、
+  确认无需保留本地内容后，用 git worktree remove <路径> 清理。
+
+  stdpath('cache')/git-reader/     默认 Worktree 目录，可配置 worktree_dir
+  stdpath('data')/git-reader/      本地 Markdown 批注，保留首行定位数据
+
+vim:tw=78:ts=8:noet:ft=help:norl:

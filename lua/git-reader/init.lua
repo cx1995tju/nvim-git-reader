@@ -1,0 +1,504 @@
+local api,fn=vim.api,vim.fn
+local git=require('git-reader.git')
+local ui=require('git-reader.ui')
+local session=require('git-reader.session')
+local notes=require('git-reader.notes')
+local agent=require('git-reader.agent')
+local help=require('git-reader.help')
+local M={}
+local prefix='<leader>fv'
+local history,commit,preview,files,step,dispatch,forward
+
+local function split(s)
+  return vim.split(s:gsub('\n$',''),'\n',{plain=true})
+end
+local function short(id) return id:sub(1,10) end
+local function run(p,args,cb)
+  if p.job then pcall(p.job.kill,p.job,15) end
+  local seq=(p.seq or 0)+1
+  p.seq=seq
+  p.job=git.job(p.repo.root,args,ui.safe(function(data,err)
+    if not api.nvim_buf_is_valid(p.buf) or seq~=p.seq then return end
+    p.job=nil
+    if err then
+      p.loading=false
+      ui.lines(p.buf,split(err))
+      ui.bar(p)
+      return
+    end
+    cb(data)
+  end))
+end
+
+local function add_maps(p,groups)
+  local function action(key) return ui.safe(function() dispatch(key) end) end
+  if p.kind~='Path' and p.kind~='Draft' then
+    groups[#groups+1]={'研究',{'m','添加批注',action('m')},{'a','生成 AI 提问草稿',action('a')}}
+  end
+  groups[#groups+1]={'导航',{'b','返回上一级',action('b')},{'q','关闭当前视图',action('b')},
+    {prefix..'j','查看阅读路径'}}
+  help.bind(p.buf,p.kind,groups)
+end
+
+local function annotate(r,ctx)
+  local target=short(ctx.commit or ctx.id)
+  if ctx.path then target=target..'  '..ctx.path..':'..ctx.line
+  elseif ctx.patch_line then target=target..'  Diff L'..ctx.patch_line end
+  ui.note(target,function(body)
+    notes.add(r,ctx,body)
+    vim.notify('批注已保存 · '..target)
+  end)
+end
+
+local function preview_note(p)
+  local item=ui.item(p)
+  if not item then return ui.notify('没有选中条目') end
+  if not p.preview_ready then
+    return ui.notify(p.preview_ready==false and '请等待预览加载完成' or '当前预览无法定位文本行')
+  end
+  local ctx={id=item.id}
+  if item.path then
+    ctx.path,ctx.line=item.path,fn.line('.')
+  else
+    -- Preview includes a diffstat. Commit has a different header and file list.
+    -- Store the position relative to the first patch line shared by both.
+    local row=fn.line('.')
+    for i,line in ipairs(api.nvim_buf_get_lines(p.pbuf,0,row,false)) do
+      if vim.startswith(line,'diff --git ') then
+        ctx.commit,ctx.patch_line=item.id,row-i+1
+        break
+      end
+    end
+  end
+  annotate(p.repo,ctx)
+end
+
+local function list_page(r,kind,title,accept,extras,peek)
+  local p=session.push(r,{kind=kind,title=title,items={},results={},query='',loading=true,peek=peek})
+  p.show=api.nvim_win_get_width(p.win)>=100
+  local choose=ui.safe(function()
+    local item=ui.item(p)
+    if item then accept(item,p) end
+  end)
+  local search=function() ui.search(p,choose) end
+  local groups={{'查找',{'/','模糊查找 · Esc 保留筛选',search},{'i',nil,search},
+    {'<C-u>','清除筛选',function() ui.filter(p,'') end},
+    {'<CR>','打开选中项',choose}}}
+  if peek then
+    p.choose=choose
+    p.note=ui.safe(function() preview_note(p) end)
+    p.note_key=prefix..'m'
+    table.insert(groups[1],{'p','开关右侧预览',function() p.show=not p.show; ui.preview(p) end})
+    table.insert(groups[1],{'Ctrl-W l/h','移到预览 / 返回列表'})
+    api.nvim_create_autocmd('CursorMoved',{buffer=p.buf,callback=function() ui.preview(p) end})
+    api.nvim_create_autocmd('BufWinLeave',{buffer=p.buf,callback=function()
+      vim.schedule(function() if not ui.visible(p) then ui.hide_preview(p) end end)
+    end})
+  end
+  if extras then vim.list_extend(groups,extras(p)) end
+  add_maps(p,groups)
+  ui.lines(p.buf,{'  正在读取…'})
+  return p
+end
+
+local function fill(p,items,append)
+  p.loading=false
+  ui.add(p,items,append)
+end
+
+local function peek(r,isfile)
+  return function(item,done)
+    local args=isfile and {'cat-file','blob',item.id..':'..item.path} or
+      {'show','--no-show-signature','--no-ext-diff','--no-textconv','--stat','--patch',
+        '--diff-merges=first-parent','-M','--no-relative','--src-prefix=a/','--dst-prefix=b/',
+        '--format=%h  %as  %an%n%n%s%n',item.id,'--'}
+    return git.job(r.root,args,function(data,err)
+      local out=err or data
+      if out:find('\0',1,true) then return done({'  Binary'}) end
+      done(split(out),not isfile and 'diff' or '',not err or nil)
+    end,32768)
+  end
+end
+
+local function keys(spec)
+  local g={spec[1]}
+  for i=2,#spec do
+    local key,text,call=unpack(spec[i])
+    g[#g+1]={key,text,ui.safe(type(call)=='function' and call or function() dispatch(call or key) end)}
+  end
+  return g
+end
+
+local function reading_keys()
+  return keys({'阅读',{'J','下一条提交',']'},{'K','上一条提交','['},
+    {'s','进入完整源码'},{'f','搜索版本全部文件'},{'d','搜索本次变更文件'}})
+end
+
+local function open_item(item,p)
+  commit(p.repo,item.id,p,ui.row(p))
+end
+
+local function fetch(p,amount)
+  if p.job then return end
+  p.loading=true
+  ui.bar(p)
+  local offset=#p.items
+  run(p,git.log(p.id,p.path,p.range,offset,amount+1),function(out)
+    local data=git.commits(out)
+    p.more=#data>amount
+    if p.more then table.remove(data) end
+    if offset>0 and not ui.visible(p) then
+      -- Keep the current result order stable while reading a diff.
+      p.pending_items,p.loading=data,false
+      return
+    end
+    fill(p,data,offset>0)
+    if offset==0 and p.more and not p.path then
+      vim.defer_fn(function()
+        if ui.visible(p) and not p.job and #p.items==amount then fetch(p,1800) end
+      end,200)
+    end
+  end)
+end
+
+history=function(r,ctx,path,range)
+  local id=ctx.id
+  local label=range and 'Evolution' or (path and 'File History' or 'History')
+  local title=label..'  '..(path or r.ref)..'  '..short(id)
+  if range then title=title..'  L'..range end
+  local p=list_page(r,label,title,open_item,function(page)
+    local browse=reading_keys()
+    browse[#browse+1]={'L','加载更多历史',function()
+      if page.more then fetch(page,5000) end
+    end}
+    browse[#browse+1]={'G','按 SHA 或 ref 直接打开',ui.safe(function()
+      local ref=fn.input('Commit / ref > ')
+      if ref~='' then commit(r,git.resolve(r.root,ref)) end
+    end)}
+    if range then
+      browse[#browse+1]={'F','向后追踪修改或删除',ui.safe(function() forward(r,ctx,range) end)}
+    end
+    return {browse}
+  end,peek(r,false))
+  p.id,p.path,p.range,p.commits=id,path,range,true
+  fetch(p,200)
+end
+
+forward=function(r,ctx,range)
+  local ref=fn.input('追踪终点 > ',r.ref)
+  if ref=='' then return end
+  local endpoint=git.resolve(r.root,ref)
+  if endpoint==ctx.id then error('请选择比当前版本更晚的终点',0) end
+  local p=list_page(r,'Evolution','向后追踪  '..short(ctx.id)..' → '..short(endpoint),open_item,
+    function() return {reading_keys()} end,peek(r,false))
+  p.empty='  没有找到修改或删除候选。请核对范围与分支。'
+  p.commits=true
+  run(p,{'blame','--reverse','--line-porcelain','-L',range,ctx.id..'..'..endpoint,'--',ctx.path},
+    function(out) fill(p,git.successors(out,endpoint)) end)
+end
+
+local function load_patch(p,parent,anchor)
+  local r=p.repo
+  p.parent=parent
+  local id=p.id
+  p.title='Commit  '..short(id)..(parent and '  ← '..short(parent) or '  · root')
+  p.detail=p.list and (p.index..'/'..#p.list.results) or ''
+  p.locations,p.files={},nil
+  ui.bar(p)
+  run(p,git.patch(id,parent),function(out)
+    local changed,loc,diff=git.parse(out,id,parent)
+    local lines=vim.list_extend({},p.header)
+    lines[#lines+1]=''
+    for _,file in ipairs(changed) do
+      lines[#lines+1]=ui.clean(file.text)
+      p.locations[#lines]=file
+    end
+    lines[#lines+1]=''
+    local offset=anchor and anchor.offset
+    if anchor and anchor.patch_line then offset=#lines+anchor.patch_line end
+    for i,l in pairs(loc) do p.locations[#lines+i]=l end
+    vim.list_extend(lines,diff)
+    p.files=changed
+    ui.lines(p.buf,lines)
+    vim.bo[p.buf].syntax='git'
+    ui.cursor(p,offset or 1)
+  end)
+end
+
+commit=function(r,id,list,index,anchor)
+  local p=session.push(r,{kind='Commit',id=id,list=list,index=index,title='Commit  '..short(id)})
+  ui.lines(p.buf,{'  正在读取…'})
+  local function parents()
+    if not p.parents or #p.parents<2 then return ui.notify('当前提交没有多个 parent') end
+    vim.ui.select(p.parents,{prompt='比较 Parent'},function(choice)
+      if choice and ui.visible(p) then load_patch(p,choice) end
+    end)
+  end
+  add_maps(p,{keys({'Diff',{'<CR>','预览此行的完整文件',function()
+    local ctx=session.context(r,p)
+    if ctx.path then preview(r,ctx) else files(r,p.id,true,p) end
+  end},{'P','选择 merge parent',parents}}),reading_keys()})
+  run(p,git.meta(id),function(data)
+    local ids,header=data:match('^([^\n]*)\n(.*)$')
+    p.parents=vim.split(ids,' ',{trimempty=true})
+    p.header=split(header)
+    load_patch(p,(anchor and anchor.parent) or p.parents[1],anchor)
+  end)
+end
+
+step=function(r,p,delta)
+  if p and p.commits then
+    ui.cursor(p,ui.row(p)+delta)
+    return ui.preview(p)
+  end
+  local list=p and p.list
+  if not list then return ui.notify('请从历史列表打开提交') end
+  local idx=p.index+delta
+  local row=list.results[idx]
+  if not row then return ui.notify('已到当前结果边界') end
+  session.back(r)
+  for i,item in ipairs(list.results) do
+    if item.id==row.id then idx=i; break end
+  end
+  ui.cursor(list,idx)
+  commit(r,row.id,list,idx)
+end
+
+preview=function(r,ctx)
+  local p=session.push(r,{kind='File',id=ctx.id,path=ctx.path,
+    title='File  '..short(ctx.id)..'  ·  只读预览  '..ctx.path})
+  ui.lines(p.buf,{'  正在读取…'})
+  add_maps(p,{keys({'文件 · 只读',{prefix..'s','切到 Worktree · 同一位置','s'},
+    {prefix..'f','搜索此版本全部文件','f'},
+    {prefix..'h','当前文件的提交历史','h'},
+    {prefix..'l','此行演进 · F 向后追踪','l'}}),
+    {'命令',{':GitReaderSource','可加 Neotree 或 LeaderfFile'}}})
+  run(p,{'cat-file','blob',ctx.id..':'..ctx.path},function(data)
+    if data:find('\0',1,true) then
+      ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})
+      return
+    end
+    ui.lines(p.buf,split(data))
+    vim.bo[p.buf].syntax=vim.filetype.match({filename=ctx.path}) or ''
+    ui.cursor(p,ctx.line or 1)
+    if ui.visible(p) then api.nvim_win_call(p.win,function() vim.cmd('normal! zz') end) end
+  end)
+end
+
+files=function(r,id,changed,from)
+  local kind=changed and 'Changes' or 'Files'
+  local p=list_page(r,kind,kind..'  '..short(id),function(row) preview(r,row) end,
+    function() return {keys({'源码',{'s','进入选中文件的完整源码'}})} end,peek(r,true))
+  p.id=id
+  if not changed then
+    run(p,{'ls-tree','-r','-z','--name-only',id},function(data)
+      local items={}
+      for path in data:gmatch('[^%z]+') do
+        items[#items+1]={id=id,path=path,line=1,text=path}
+      end
+      fill(p,items)
+    end)
+  elseif from and from.files then
+    fill(p,vim.deepcopy(from.files))
+  else
+    run(p,git.meta(id),function(meta)
+      local parent=meta:match('^(%x+)')
+      run(p,git.patch(id,parent),function(out)
+        local changed_files=git.parse(out,id,parent)
+        fill(p,changed_files)
+      end)
+    end)
+  end
+end
+
+local function path_list(r)
+  local rows={}
+  for i,page in ipairs(r.stack) do
+    rows[#rows+1]={text=('%02d  %s'):format(i,page.title),index=i}
+  end
+  assert(#rows>0,'尚未进入阅读路径')
+  local p=list_page(r,'Path','阅读路径',function(row) session.back(r,row.index) end)
+  fill(p,rows)
+  ui.cursor(p,#rows)
+end
+
+local function annotations(r)
+  local p=list_page(r,'Notes','批注',function(row)
+    local ctx=row.anchor
+    if ctx.commit then commit(r,ctx.commit,nil,nil,ctx)
+    elseif ctx.path then preview(r,ctx)
+    else commit(r,ctx.id) end
+  end,function(page)
+    return {keys({'批注',{'e','打开 Markdown 批注',function()
+      local item=ui.item(page)
+      if item then vim.cmd('tabedit '..fn.fnameescape(item.file)) end
+    end}})}
+  end)
+  p.empty='  暂无批注，使用 <leader>fvm 添加'
+  fill(p,notes.list(r))
+end
+
+local function draft(r,ctx,selection)
+  local id=ctx.commit or ctx.id
+  local p=session.push(r,{kind='Draft',id=id,ctx=ctx,agent=agent.name,command=agent.command,
+    title='AI 草稿  '..short(id)..'  ·  '..agent.name,detail='未发送'})
+  local function copy()
+    local lines=api.nvim_buf_get_lines(p.buf,0,-1,false)
+    fn.setreg('"',lines,'l')
+    if fn.has('clipboard')==1 then fn.setreg('+',lines,'l') end
+    vim.notify('已复制草稿')
+  end
+  local send=p.agent=='gp' and '放入新 gp.nvim 对话' or '启动 '..p.agent..' 并发送草稿'
+  add_maps(p,{keys({'编辑草稿',{'C',send,function() agent.open(p) end},{'Y','复制整份草稿',copy}})})
+  ui.lines(p.buf,{'  正在准备上下文…'})
+  local args={'show','--no-ext-diff','--no-textconv','--no-show-signature','--format=fuller',id,'--'}
+  if ctx.path then args[#args+1]=ctx.path end
+  local function render(data,evidence)
+    local patch=vim.list_slice(split(data:sub(1,32000)),1,150)
+    ui.lines(p.buf,notes.draft(r,ctx,selection,patch,evidence))
+    vim.bo[p.buf].syntax='markdown'
+    vim.bo[p.buf].modifiable=true
+    vim.bo[p.buf].undolevels=100
+    p.ready=true
+    p.detail='未发送 · C '..send
+    ui.bar(p)
+    ui.cursor(p,4)
+  end
+  run(p,args,function(data)
+    if not ctx.line or not ctx.path then return render(data) end
+    local range=ctx.line..','..(ctx.last or ctx.line)
+    p.job=git.job(r.root,git.log(ctx.id,ctx.path,range,0,8),ui.safe(function(out,err)
+      if not api.nvim_buf_is_valid(p.buf) then return end
+      p.job=nil
+      render(data,err and {'行历史不可用，请核对该版本的行号。'} or split(out))
+    end))
+  end)
+end
+
+local function jump(r,key)
+  if key=='b' then
+    if #r.stack==0 then return ui.notify('没有上一级') end
+    return session.back(r)
+  elseif key=='j' then return path_list(r)
+  elseif key=='o' then
+    for i,page in ipairs(r.stack) do
+      if page.kind=='Commit' then return session.back(r,i) end
+    end
+    return session.back(r,0)
+  end
+  local function source(p) return p.kind=='File' or p.kind=='Source' end
+  local function target(p) return (key=='S' and source(p)) or (key=='c' and p.kind=='Commit') end
+  local last=r.stack[#r.stack]
+  local skip=key=='c' and last and source(last)
+  for i=#r.stack-1,1,-1 do
+    if target(r.stack[i]) then
+      if not skip then return session.back(r,i) end
+      skip=false
+    end
+  end
+  ui.notify('没有更早的阅读位置')
+end
+
+local function source(r,ctx,p,after)
+  if not ctx.path then
+    for _,file in ipairs(p and p.files or {}) do
+      if file.id==ctx.id then ctx=file; break end
+    end
+  end
+  return session.source(r,ctx,after)
+end
+
+dispatch=function(key,visual)
+  local r=session.get()
+  local p=session.current(r)
+  if key=='v' then
+    local page,idx=session.find(r,function(x) return x.kind=='History' end)
+    if page then return session.back(r,idx) end
+    return history(r,{id=r.tip})
+  end
+  if key=='M' then return annotations(r) end
+  if key=='[' or key==']' then return step(r,p,key==']' and 1 or -1) end
+  if key:match('^[bjSoc]$') then return jump(r,key) end
+
+  local first,last=fn.line('.'),fn.line('.')
+  if visual then
+    first,last=math.min(fn.line('v'),first),math.max(fn.line('v'),last)
+    vim.cmd('normal! '..string.char(27))
+  end
+  local ctx=session.context(r,p)
+  if key=='s' then return source(r,ctx,p)
+  elseif key=='f' or key=='d' then return files(r,ctx.commit or ctx.id,key=='d',p)
+  elseif key=='h' or key=='l' then
+    assert(ctx.path,'请将光标移到文件或 Diff 行')
+    local range
+    if key=='l' then
+      local start=ctx.line
+      if visual and p and p.kind=='Commit' then
+        local a,b=p.locations[first],p.locations[last]
+        assert(a and b and a.path==b.path and a.id==b.id,'请选择同一文件和版本')
+        start,last,first=a.line,b.line,a.line
+      elseif visual then start=first end
+      range=('%d,%d'):format(start,start+last-first)
+    end
+    return history(r,ctx,ctx.path,range)
+  elseif key=='m' then
+    annotate(r,ctx)
+  elseif key=='a' then
+    if visual and ctx.path and not ctx.commit then
+      ctx.line,ctx.last=first,last
+    end
+    return draft(r,ctx,api.nvim_buf_get_lines(0,first-1,last,false))
+  end
+end
+
+local actions={
+  v='提交历史', h='文件历史', l='行演进', d='变更文件', f='版本全部文件',
+  s='进入完整源码', ['[']='上一条提交', [']']='下一条提交',
+  b='返回上一级', S='上一个源码版本', c='上一个研究的提交', o='回到起点',
+  j='阅读路径', a='AI 草稿', m='添加批注', M='查找批注',
+}
+function M.open(ref)
+  local r=session.get()
+  if ref and ref~='' then
+    r.ref,r.tip=ref,git.resolve(r.root,ref)
+  end
+  history(r,{id=r.tip})
+end
+
+function M.setup(opts)
+  opts=opts or {}
+  git.worktree_dir=opts.worktree_dir
+  agent.configure(opts)
+  session.attach()
+  prefix=opts.prefix or '<leader>fv'
+  for key,desc in pairs(actions) do
+    vim.keymap.set('n',prefix..key,ui.safe(function() dispatch(key) end),
+      {silent=true,desc='Git · '..desc})
+    if key=='a' or key=='l' then
+      vim.keymap.set('x',prefix..key,ui.safe(function() dispatch(key,true) end),
+        {silent=true,desc='Git · '..desc})
+    end
+  end
+  api.nvim_create_user_command('GitReader',ui.safe(function(args) M.open(args.args) end),
+    {nargs='?',desc='历史阅读 [branch / commit]',force=true})
+  local tools={'Neotree','LeaderfFile'}
+  api.nvim_create_user_command('GitReaderSource',ui.safe(function(args)
+    local tool=args.args
+    local after
+    if tool~='' then
+      assert(vim.tbl_contains(tools,tool),'用法：GitReaderSource [Neotree|LeaderfFile]')
+      assert(fn.exists(':'..tool)==2,'未安装或未加载 '..tool)
+      after=function() vim.cmd(tool) end
+    end
+    local r=session.get()
+    local p=session.current(r)
+    source(r,session.context(r,p),p,after)
+  end),{nargs='?',desc='切到当前版本的 Worktree',complete=function() return tools end,force=true})
+  api.nvim_create_user_command('GitReaderCommit',ui.safe(function(args)
+    local r=session.get()
+    commit(r,git.resolve(r.root,args.args))
+  end),{nargs=1,force=true})
+end
+
+M.action=dispatch
+return M

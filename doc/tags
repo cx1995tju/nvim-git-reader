@@ -1,0 +1,9 @@
+git-reader	git-reader.txt	/*git-reader*
+git-reader-quickstart	git-reader.txt	/*git-reader-quickstart*
+git-reader.txt	git-reader.txt	/*git-reader.txt*
+gr-browse	git-reader.txt	/*gr-browse*
+gr-commands	git-reader.txt	/*gr-commands*
+gr-evidence	git-reader.txt	/*gr-evidence*
+gr-path	git-reader.txt	/*gr-path*
+gr-start	git-reader.txt	/*gr-start*
+gr-storage	git-reader.txt	/*gr-storage*
