@@ -6,6 +6,7 @@ local blame=require('git-reader.blame')
 local session=require('git-reader.session')
 local notes=require('git-reader.notes')
 local agent=require('git-reader.agent')
+local trees=require('git-reader.worktrees')
 local help=require('git-reader.help')
 local M={}
 local keymaps=require('git-reader.keymaps')
@@ -34,7 +35,8 @@ end
 
 local function add_maps(p,groups)
   local function action(key) return ui.safe(function() dispatch(key) end) end
-  if p.kind~='History' and p.kind~='Draft' then
+  local menu=p.kind=='History' or p.kind=='Worktrees'
+  if not menu and p.kind~='Draft' then
     local research={'Notes & AI',{'m','Add note',action('m')}}
     if p.peek or p.kind=='Commit' or p.kind=='File' then
       p.show_notes=ui.safe(function()
@@ -50,9 +52,9 @@ local function add_maps(p,groups)
     research[#research+1]={'a','Edit AI prompt',action('a')}
     groups[#groups+1]=research
   end
-  local menu=p.kind=='History'
   p.navigation={'Navigation',{'gb','Back',action('b')},{'gB','Forward',action('B')},
-    {'H',menu and 'Close history' or 'History',action('j')},{'gH','Home',action('home')},
+    {'H',p.kind=='History' and 'Close history' or 'History',action('j')},{'gH','Home',action('home')},
+    {'W',p.kind=='Worktrees' and 'Close worktrees' or 'Worktrees',action('W')},
     {'q',menu and 'Close' or 'Quit reader',action('q')}}
   groups[#groups+1]=p.navigation
   help.bind(p.buf,p.kind,groups,p)
@@ -116,7 +118,7 @@ local function list_page(r,kind,title,accept,extras,peek)
   end)
   local search=function() ui.search(p,choose) end
   local enter=({['Commit List']='Open commit', ['File History']='Open file diff', Evolution='Open matching hunks',
-    Files='Open read-only file', Changes='Open read-only file', History='Jump to step', Notes='Jump to note'})[kind]
+    Files='Open read-only file', Changes='Open read-only file', History='Jump to step', Worktrees='Open worktree', Notes='Jump to note'})[kind]
   local groups={{'Browse',{'<CR>',enter or 'Open selection',choose},
     {'/','Filter list',search},{'i',nil,search}}}
   if peek then
@@ -438,19 +440,81 @@ files=function(r,id,changed,from)
   end
 end
 
-local function show_history(r)
+local function history_rows(r,inv)
   local rows={}
   for i,page in ipairs(r.stack) do
     local path=page.focus and ('  '..ui.clean(page.focus.path)) or ''
-    local line=page.kind=='File' and (ui.visible(page) and ui.row(page) or page.view and page.view.lnum)
+    local line=page.kind=='File' and (page.view and page.view.lnum)
     local title=page.kind=='Commit' and 'Commit  '..page.title or page.title
     local marker=i==r.index and '▶' or ' '
+    local id
+    if page.kind=='Source' then
+      id=page.id
+      local tree=inv.by_id[id]
+      title=title..'  '..(tree and tree.state or 'Released')
+      path=page.path and '  '..page.path or ''
+      line=page.path and page.view.lnum
+    end
     rows[i]={text=('%s %02d  %s%s%s%s'):format(marker,i,page==r.home and 'Home · ' or '',
-      title,path,line and (':'..line) or ''),index=i}
+      title,path,line and (':'..line) or ''),index=i,tree=id}
   end
-  local p=list_page(r,'History','History',function(row) session.go(r,row.index) end)
-  fill(p,rows)
-  ui.cursor(p,r.index)
+  return rows
+end
+
+local function tree_rows(r,inv)
+  local rows={}
+  if #inv.items==0 then return rows end
+  local args={'log','--no-walk','--no-show-signature','--format=%H%x09%cs%x09%s'}
+  for _,item in ipairs(inv.items) do table.insert(args,item.id) end
+  table.insert(args,'--')
+  for line in git.read(r.root,args):gmatch('[^\n]+') do
+    local id,date,subject=line:match('^(%x+)\t(.-)\t(.*)$')
+    local item=inv.by_id[id]
+    if item then
+      rows[#rows+1]={tree=id,text=('%s  %s  %-8s  %s'):format(short(id),date,item.state,subject)}
+    end
+  end
+  return rows
+end
+
+local function show_menu(r,kind)
+  local history=kind=='History'
+  local function refresh(page)
+    local inv=trees.inventory(r)
+    page.title=kind..'  ·  '..inv.label
+    fill(page,history and history_rows(r,inv) or tree_rows(r,inv))
+  end
+  local function choose(row)
+    if history then return session.go(r,row.index) end
+    -- Reopening an existing visit preserves the forward trail.
+    for i=#r.stack,1,-1 do
+      local visit=r.stack[i]
+      if visit.kind=='Source' and visit.id==row.tree then return session.go(r,i) end
+    end
+    if r.index==0 then r.back_to_origin=true end
+    return session.source(r,{id=row.tree})
+  end
+  local function extras(page)
+    local function release(remove)
+      local item=ui.item(page)
+      if not item or not item.tree then return ui.notify('Select a Worktree') end
+      local row=ui.row(page)
+      if remove then
+        local msg='Remove Worktree '..short(item.tree)..' from disk?\nHistory will be kept.'
+        if fn.confirm(msg,'&Cancel\n&Remove',1,'Question')~=2 then return end
+      end
+      local ok,err=pcall(trees.release,r,item.tree,remove)
+      refresh(page)
+      ui.cursor(page,row)
+      if not ok then ui.notify(err) end
+    end
+    return {keys({'Worktrees',{'x','Close tab',function() release(false) end},
+      {'X','Remove from disk',function() release(true) end}})}
+  end
+  local p=list_page(r,kind,kind,choose,extras)
+  p.empty='  No cached worktrees'
+  refresh(p)
+  if history then ui.cursor(p,r.index) end
 end
 
 annotations=function(r,id)
@@ -539,11 +603,13 @@ end
 local function jump(r,key)
   if key=='b' or key=='B' then
     local idx=r.index+(key=='b' and -1 or 1)
-    if idx==0 and r.from_blame then return session.go(r,0) end
+    if idx==0 and r.back_to_origin then return session.go(r,0) end
     if r.stack[idx] then return session.go(r,idx) end
     return ui.notify(key=='b' and 'No earlier page' or 'No later page')
   elseif key=='home' then return session.home(r)
-  elseif key=='q' then return session.go(r,r.history and r.index or 0)
+  elseif key=='q' then
+    if r.history then return session.close_menu(r) end
+    return session.go(r,0)
   elseif key=='o' then
     for i,page in ipairs(r.stack) do
       if page.kind=='Commit' then return session.go(r,i) end
@@ -574,7 +640,7 @@ end
 
 local function open_blame(group,row,mode)
   local r=session.get()
-  if r.index==0 then r.from_blame=true end
+  if r.index==0 then r.back_to_origin=true end
   local ctx={id=group.id,path=group.path,line=row+group.offset}
   if mode=='file' then return preview(r,ctx) end
   if mode=='source' then return session.source(r,ctx) end
@@ -590,14 +656,19 @@ dispatch=function(key,visual)
   if key=='j' then
     local r,resumed=session.resume_history()
     if not r then return ui.notify('No active history') end
-    if r.history then
-      if not resumed then session.back(r) end
+    if r.history and r.history.kind=='History' then
+      if not resumed then session.close_menu(r) end
       return
     end
-    return show_history(r)
+    if #r.stack==0 then return ui.notify('No active history') end
+    return show_menu(r,'History')
   end
   local r=session.get()
   local p=session.current(r)
+  if key=='W' then
+    if p and p.kind=='Worktrees' then return session.close_menu(r) end
+    return show_menu(r,'Worktrees')
+  end
   if key=='v' then
     if r.home then return session.home(r) end
     return history(r,{id=r.tip})
@@ -647,7 +718,7 @@ end
 
 function M.setup(opts)
   opts=opts or {}
-  git.worktree_dir=opts.worktree_dir
+  trees.configure(opts)
   agent.configure(opts)
   session.attach()
   keymaps.setup(opts.prefix or '<leader>fv',ui.safe(dispatch))
@@ -655,6 +726,8 @@ function M.setup(opts)
     {nargs='?',desc='Browse history [branch / commit]',force=true})
   api.nvim_create_user_command('GitReaderBlame',ui.safe(function() dispatch('blame') end),
     {desc='Toggle blame for the current file or revision',force=true})
+  api.nvim_create_user_command('GitReaderWorktrees',ui.safe(function() dispatch('W') end),
+    {desc='Manage Git Reader worktrees',force=true})
   local tools={'Neotree','LeaderfFile'}
   api.nvim_create_user_command('GitReaderSource',ui.safe(function(args)
     local tool=args.args

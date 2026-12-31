@@ -24,9 +24,10 @@
 | --- | --- | --- |
 | 后退 / 前进 | `gb` / `gB` | `Space fvgb` / `Space fvgB` |
 | 浏览记录 / Home | `H` / `gH` | `Space fvH` / `Space fvgH` |
+| 管理 Worktree | `W` | `Space fvW` |
 | 退出阅读 | `q` | `Space fvq` |
 
-History 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查，只读 File 按 `Space fvgh`。在速查中按 `?` 打开 [Quickstart](doc/git-reader.txt)，也可执行 `:help git-reader-quickstart`。浏览记录独立于 Vim jumplist。
+History、Worktrees 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查，只读 File 按 `Space fvgh`。在速查中按 `?` 打开 [Quickstart](doc/git-reader.txt)，也可执行 `:help git-reader-quickstart`。浏览记录独立于 Vim jumplist。
 
 列表和 Preview 使用原生左右分屏，`p` 开关预览。宽度至少 100 列时自动显示预览，55–99 列时可手动开启。用 `:GitReader branch` 指定起点。
 
@@ -35,6 +36,20 @@ History 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查�
 只读 File 按原文件名设置 `filetype`，使用虚拟路径。所有 Git Reader 操作都加 `Space fv` 前缀，包括 `d` 查本次变更、`f` 查版本全部文件、`m` 批注和 `a` 编辑 AI 草稿。
 
 需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索或 Neo-tree。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
+
+### 管理 Worktree
+
+专用页面按 `W`，File 或 Worktree 按 `Space fvW`。普通文件可运行 `:GitReaderWorktrees`。列表包含当前仓库之前保留的 Git Reader 缓存，可用 `/` 筛选。History 中也能管理对应的 Worktree。
+
+| 状态 | 占用 | 操作 |
+| --- | --- | --- |
+| Active | 阅读 Tab 和磁盘 | `x` 关 Tab，保留缓存 |
+| Cached | 仅磁盘 | `Enter` 复用，`X` 确认后移除缓存 |
+| Released | 仅保留浏览记录 | 在 History 按 `Enter` 重新检出并返回原位置 |
+
+默认每个 Neovim 实例最多开 3 个阅读 Tab，每个仓库最多保留 5 份缓存，含正在阅读的版本。Codex 和其他 CLI 共用缓存，同一提交复用一份。终端不占阅读 Tab。达到上限时停止加载，保留当前位置和草稿，不自动清理。
+
+`X` 也可以直接移除 Active 版本。未保存的编辑、正在使用该目录的 Agent、Git 锁、本地修改、未跟踪或忽略的文件都会阻止删除。Tab、缓冲区和 Agent 检查限于当前 Neovim 实例。
 
 ### Blame
 
@@ -57,6 +72,7 @@ History 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查�
 vim.opt.rtp:prepend(vim.fn.stdpath('config') .. '/local/git-reader.nvim')
 require('git-reader').setup({
   prefix = '<leader>fv',
+  worktree = { max_active = 3, max_cached = 5 },
   agent = 'codex',
   agents = {
     -- 示例：安装对应 CLI 后，将 agent 改成 'claude'

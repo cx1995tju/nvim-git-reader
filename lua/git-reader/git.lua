@@ -317,32 +317,4 @@ function M.candidate(id,focus)
     focus.path..'  ·  最后保留 '..focus.parent:sub(1,10)}
 end
 
-function M.worktree(repo, id, callback)
-  local base = M.worktree_dir
-  if type(base)=='function' then base=base(repo.root) end
-  local suffix = '/' .. repo.key .. '/' .. id
-  local default = fn.stdpath('cache') .. '/git-reader'
-  local path = (base or default) .. suffix
-  -- Continue to validate and reuse existing checkouts after a cache change.
-  if base and not vim.uv.fs_stat(path) and vim.uv.fs_stat(default .. suffix) then
-    path = default .. suffix
-  end
-  if vim.uv.fs_stat(path) then
-    local head = M.read(path, { 'rev-parse', '--verify', 'HEAD' }, true)
-    if head ~= id or not vim.uv.fs_stat(path .. '/.git') or
-       M.read(path, { 'symbolic-ref', '-q', 'HEAD' }, true) then
-      error('阅读目录版本不匹配，已保留原目录 ' .. path, 0)
-    end
-    local root, key = M.repo(path)
-    assert(key == repo.key and vim.uv.fs_realpath(root) == vim.uv.fs_realpath(path), '阅读目录不属于当前仓库')
-    return M.job(path, { 'status', '--porcelain', '--untracked-files=normal' }, function(out, err)
-      if out ~= '' then err = '阅读目录有修改，已保留现场 ' .. path end
-      callback(path, err)
-    end)
-  end
-  fn.mkdir(vim.fs.dirname(path), 'p', 448)
-  return M.job(repo.root, { 'worktree','add','--quiet','--detach',path,id },
-    function(_,err) callback(path,err) end)
-end
-
 return M

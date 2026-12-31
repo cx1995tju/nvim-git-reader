@@ -4,6 +4,7 @@ local ui = require('git-reader.ui')
 local blame = require('git-reader.blame')
 local keymaps = require('git-reader.keymaps')
 local M = {}
+local trees = require('git-reader.worktrees')
 local sessions = {}
 local function tab() return api.nvim_get_current_tabpage() end
 local function win() return api.nvim_get_current_win() end
@@ -30,7 +31,7 @@ function M.get()
   local root,key=git.repo(path)
   local tip=git.resolve(root,'HEAD')
   local ref=git.read(root,{'symbolic-ref','--short','-q','HEAD'},true) or tip:sub(1,10)
-  return { root=root,key=key,ref=ref,tip=tip,dates={},stack={},index=0,origin=snapshot('Origin'),sources={} }
+  return { root=root,key=key,ref=ref,tip=tip,dates={},stack={},index=0,origin=snapshot('Origin') }
 end
 
 function M.current(r)
@@ -68,11 +69,19 @@ local function save(r)
   ui.hide_preview(p)
   p.view=fn.winsaveview()
   p.win,p.buf=win(),api.nvim_get_current_buf()
+  if p.kind=='Source' then
+    local path=M.context(r,p).path
+    if path then p.path=path end
+  end
 end
 
 local function show(r,p)
   if p.kind=='Source' or p.kind=='Origin' then
     assert(api.nvim_tabpage_is_valid(p.tab),'原 Tab 已关闭')
+    if p.kind=='Source' then
+      sessions[p.tab]=r
+      vim.t[p.tab].git_reader_commit=p.id
+    end
     api.nvim_set_current_tabpage(p.tab)
     if api.nvim_win_is_valid(p.win) then api.nvim_set_current_win(p.win) end
     if p.kind=='Source' and api.nvim_get_current_buf()~=p.buf and api.nvim_buf_is_valid(p.buf)
@@ -130,16 +139,19 @@ local function append(r,p)
 end
 
 function M.push(r,p)
-  save(r)
+  local overlay=r.history
+  if not overlay then save(r) end
+  r.history=nil
   p.buf=ui.scratch(p.kind)
   p.title=p.title or p.kind
   p.repo=r
-  if p.kind=='History' then
+  if p.kind=='History' or p.kind=='Worktrees' then
     r.history=p
   else
     append(r,p)
   end
   show(r,p)
+  if overlay then retire(overlay) end
   return p
 end
 
@@ -147,7 +159,7 @@ function M.go(r,idx)
   local target=idx==0 and r.origin or r.stack[idx]
   if not target or (idx==r.index and not r.history) then return end
   if target.kind=='Source' and not api.nvim_tabpage_is_valid(target.tab) then
-    return ui.notify('Worktree tab closed')
+    return M.source(r,{id=target.id,path=target.path},nil,idx)
   end
   local overlay=r.history
   if not overlay then save(r) end
@@ -175,8 +187,17 @@ function M.go(r,idx)
   end
 end
 
+-- Closing a manager should not reopen the very tab the user just released.
+function M.close_menu(r)
+  local idx=r.index
+  while idx>0 and r.stack[idx].kind=='Source' and not api.nvim_tabpage_is_valid(r.stack[idx].tab) do
+    idx=idx-1
+  end
+  return M.go(r,idx)
+end
+
 function M.back(r)
-  if r.history then return M.go(r,r.index) end
+  if r.history then return M.close_menu(r) end
   if r.index>1 then return M.go(r,r.index-1) end
 end
 
@@ -235,13 +256,13 @@ function M.context(r,p)
 end
 
 -- Worktrees are immutable by convention, never reset or automatically deleted.
-function M.source(r,ctx,after)
+function M.source(r,ctx,after,restore)
   local current=M.current(r)
   assert(ctx.id and ctx.id:match('^%x+$'),'无效的版本')
   if ctx.path then
     assert(not ctx.path:match('^/') and not ('/'..ctx.path..'/'):find('/../',1,true),'非法路径')
   end
-  if current and current.kind=='Source' and current.id==ctx.id and vim.bo.buftype=='' then
+  if not restore and current and current.kind=='Source' and current.id==ctx.id and vim.bo.buftype=='' then
     if after then after() end
     return
   end
@@ -255,30 +276,43 @@ function M.source(r,ctx,after)
     end
   end
   pending(true)
-  local ok,err=pcall(git.worktree,r,ctx.id,vim.schedule_wrap(ui.safe(function(root,failure)
+  local ok,err=pcall(trees.acquire,r,ctx.id,ui.safe(function(root,failure)
     pending(nil)
     if failure then error(failure,0) end
     if win()~=origin or api.nvim_get_current_buf()~=buf or M.current(r)~=current then return end
-    local view=current and current.kind=='File' and fn.winsaveview()
+    local view=restore and r.stack[restore].view or (current and current.kind=='File' and fn.winsaveview())
     local path=ctx.path and (root..'/'..ctx.path)
     if path then
       local real=vim.uv.fs_realpath(path)
       assert(real and vim.startswith(real,vim.uv.fs_realpath(root)..'/') and fn.filereadable(path)==1,
         '文件不存在或指向仓库外部')
     end
-    save(r)
-    local target=r.sources[ctx.id]
-    if target and api.nvim_tabpage_is_valid(target) and #api.nvim_tabpage_list_wins(target)==1
-        and vim.bo[api.nvim_win_get_buf(api.nvim_tabpage_get_win(target))].buftype=='' then
+    local overlay=r.history
+    if not overlay then save(r) end
+    local target=trees.tab(r,ctx.id)
+    if target then
       api.nvim_set_current_tabpage(target)
+      if path then
+        local fallback
+        for _,w in ipairs(api.nvim_tabpage_list_wins(target)) do
+          local b=api.nvim_win_get_buf(w)
+          if vim.bo[b].buftype=='' then
+            fallback=fallback or w
+            if api.nvim_buf_get_name(b)==path then fallback=w; break end
+          end
+        end
+        if fallback then api.nvim_set_current_win(fallback) else vim.cmd('keepjumps new') end
+      end
     else
       vim.cmd('keepjumps tabnew')
-      r.sources[ctx.id]=tab()
-      sessions[tab()]=r
+      trees.attach(r,ctx.id,tab())
     end
+    sessions[tab()]=r
     vim.cmd('tcd '..fn.fnameescape(root))
     if path then
-      vim.cmd('keepjumps keepalt hide edit '..fn.fnameescape(path))
+      if api.nvim_buf_get_name(0)~=path then
+        vim.cmd('keepjumps keepalt hide edit '..fn.fnameescape(path))
+      end
       if view then fn.winrestview(view)
       else
         fn.cursor(ctx.line or 1,1)
@@ -286,21 +320,26 @@ function M.source(r,ctx,after)
       end
     end
     local page=snapshot('Source')
-    page.id,page.root,page.title=ctx.id,root,'Source  '..ctx.id:sub(1,10)
+    page.id,page.root,page.path=ctx.id,root,ctx.path
+    page.title='Worktree  '..ctx.id:sub(1,10)
     vim.t.git_reader_commit=ctx.id
     keymaps.refresh()
     vim.wo.winbar='%#Title# Source '..ctx.id:sub(1,10)..' %* %f %=%#Special# '..keymaps.label():gsub('%%','%%%%')..'gb Back %*'
+    r.history=nil
     hide_reader(r)
-    if current and current.kind=='File' then
+    if overlay then retire(overlay) end
+    if restore then
+      r.stack[restore],r.index=page,restore
+    elseif current and current.kind=='File' then
       -- A preview upgraded to its real file occupies one navigation step.
       table.remove(r.stack,r.index)
       r.index=r.index-1
       retire(current)
     end
-    append(r,page)
+    if not restore then append(r,page) end
     if after then after()
     elseif not path then vim.notify('Git Reader · '..page.title..'  使用 <leader>ff 查找文件') end
-  end)))
+  end),true)
   if not ok then pending(nil); error(err,0) end
 end
 

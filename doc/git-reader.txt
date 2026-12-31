@@ -87,6 +87,7 @@ Navigation                                                         *gr-path*
   Action             Reader page      File or worktree
   Back / Forward     gb / gB          Space fvgb / Space fvgB
   History / Home     H / gH           Space fvH / Space fvgH
+  Worktrees          W                Space fvW
   Quit reader        q                Space fvq
 
   Home is the first list you opened, including a file or line query.
@@ -127,6 +128,7 @@ Commands                                                       *gr-commands*
   :GitReader [ref]              Start at a branch, tag or commit
   :GitReaderCommit {ref}        Open a full commit
   :GitReaderBlame               Toggle blame for the current file
+  :GitReaderWorktrees           Manage cached worktrees for this repository
   :GitReaderSource              Open the current revision in a worktree
   :GitReaderSource Neotree      Open the file tree after switching
   :GitReaderSource LeaderfFile  Find files after switching
@@ -138,10 +140,27 @@ Files and worktrees                                             *gr-storage*
   for Source and the commit ID before using Neo-tree or LeaderF. Use
   Space fvgb to return.
 
-  Opening a worktree or starting a CLI creates or reuses a detached
-  worktree. Git Reader keeps it for reuse. Inspect with git worktree list.
-  Close related tabs and check for local changes before removing one
-  with git worktree remove <path>.
+  W lists this repository's worktrees, including those from past sessions.
+  Use Space fvW in File or a worktree. Use :GitReaderWorktrees elsewhere.
+  In Worktrees or on a worktree visit in History, use these keys.
+
+  Enter   Open or reuse a tab. History can restore a released checkout.
+  x       Close the reading tab and keep its checkout on disk.
+  X       Confirm removal from disk. History keeps the visit.
+  q       Close the list.
+
+  Active counts reading tabs in this Neovim instance (default 3).
+  Cached counts checkouts per repository, including active ones (default 5).
+  Codex and other CLIs share the checkout but use no reading tab.
+  Released visits use neither slot. Nothing is evicted automatically.
+  At capacity, use x for a tab or X for disk space, then retry.
+
+  Removal checks Git locks, edits, untracked and ignored files. Checks for
+  unsaved buffers and running agents apply to this Neovim instance.
+  Set both limits in setup().
+>lua
+  worktree = { max_active = 3, max_cached = 5 },
+<
 
   stdpath('cache')/git-reader/     Default worktrees, set via worktree_dir
   stdpath('data')/git-reader/      Local Markdown notes

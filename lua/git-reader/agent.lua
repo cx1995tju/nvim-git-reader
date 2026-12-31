@@ -1,6 +1,6 @@
 local api, fn = vim.api, vim.fn
 local ui = require('git-reader.ui')
-local git = require('git-reader.git')
+local trees = require('git-reader.worktrees')
 local M = {}
 local codex = {'codex', '--sandbox', 'read-only', '--', '{prompt}'}
 
@@ -41,6 +41,7 @@ local function launch(p, root, argv)
   end
   local opts={cwd=root,on_exit=vim.schedule_wrap(function(_,code)
     if p.terminal~=b then return end
+    if api.nvim_buf_is_valid(b) then vim.b[b].git_reader_agent_root=nil end
     p.terminal=nil
     bar(p,'Exited '..code..' · C Send again')
   end)}
@@ -57,6 +58,7 @@ local function launch(p, root, argv)
     error('Agent 启动失败，请检查命令和草稿长度',0)
   end
   p.terminal=b
+  vim.b[b].git_reader_agent_root=root
   -- Keep the multiline prompt out of the buffer name and tab list.
   api.nvim_buf_set_name(b,('git-reader://agent/%d/%s'):format(b,p.agent))
   vim.bo[b].buflisted=false
@@ -90,7 +92,7 @@ function M.open(p)
   local tick=api.nvim_buf_get_changedtick(p.buf)
   p.starting=true
   bar(p,'正在准备源码…')
-  local ok,err=pcall(git.worktree,p.repo,p.id,vim.schedule_wrap(ui.safe(function(root,failure)
+  local ok,err=pcall(trees.acquire,p.repo,p.id,ui.safe(function(root,failure)
     p.starting=nil
     bar(p,'Not sent')
     if failure then error(failure,0) end
@@ -99,7 +101,7 @@ function M.open(p)
       return ui.notify('草稿或窗口已切换，未发送。回到草稿按 C 重试')
     end
     launch(p,root,argv)
-  end)))
+  end))
   if not ok then
     p.starting=nil
     bar(p,'Not sent')

@@ -42,6 +42,7 @@ chmod +x "$t/bin/codex"
 export PATH="$t/bin:$PATH"
 "$NVIM_BIN" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/live.lua")'
 "$NVIM_BIN" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/smoke.lua")'
+XDG_CACHE_HOME="$t/quota-cache" "$NVIM_BIN" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/worktrees.lua")'
 git status --porcelain > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git branch --show-current)" = main

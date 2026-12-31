@@ -5,7 +5,7 @@ local dispatch
 local actions={
   h={'v','Commit history'}, f={'h','File history'}, l={'l','Line history'},
   b={'blame','Toggle blame'}, H={'j','History'}, a={'a','AI prompt'}, gb={'b','Back'}, gB={'B','Forward'},
-  gH={'home','Home'}, q={'q','Quit reader'}, s={'s','Open worktree'},
+  W={'W','Worktrees'}, gH={'home','Home'}, q={'q','Quit reader'}, s={'s','Open worktree'},
   S={'S','Previous source'}, c={'c','Previous commit'}, o={'o','First commit view'},
 }
 
@@ -30,7 +30,7 @@ function M.refresh()
   local buf=api.nvim_get_current_buf()
   local source=vim.t.git_reader_commit and vim.bo.buftype==''
   local keys=vim.bo.buftype=='' and 'h l f b' or ''
-  if source then keys=keys..' a gb gB H gH q S c o' end
+  if source then keys=keys..' a gb gB H gH W q S c o' end
   local old=installed[buf]
   if old and old.keys==keys and old.prefix==M.prefix then return end
   for _,map in ipairs(old and old.maps or {}) do
