@@ -118,12 +118,10 @@ local function open_preview(p)
     p.show=false
     M.hide_preview(p)
   end
-  require('git-reader.help').bind(b,'Preview',{{'预览',
-    {'Ctrl-W h','返回列表，保留预览'},
-    {'<CR>','打开左侧选中项',function() back(); p.choose() end},
-    {'m','批注当前行或提交',p.note},{p.note_key,nil,p.note},
-    {'M','查看当前提交的批注',p.show_notes},
-    {'p',nil,close},{'q','关闭预览',close}}})
+  require('git-reader.help').bind(b,'Preview',{
+    {'浏览',{'<CR>','打开左侧选中项',function() back(); p.choose() end}},
+    {'批注',{'m','写批注',p.note},{p.note_key,nil,p.note},{'M','本次提交的批注',p.show_notes}},
+    {'导航',{'Ctrl-W h','回到左侧列表'},{'p',nil,close},{'q','关闭右侧预览',close}}})
   -- A user can close the split or reuse it for an unrelated file.
   api.nvim_create_autocmd('BufWinLeave',{buffer=b,once=true,callback=function()
     if p.pbuf==b then

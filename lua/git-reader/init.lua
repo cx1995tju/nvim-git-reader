@@ -34,7 +34,7 @@ end
 local function add_maps(p,groups)
   local function action(key) return ui.safe(function() dispatch(key) end) end
   if p.kind~='Path' and p.kind~='Draft' then
-    local research={'研究',{'m','添加批注',action('m')},{'a','生成 AI 提问草稿',action('a')}}
+    local research={'批注与 AI',{'m','写批注',action('m')}}
     if p.peek or p.kind=='Commit' or p.kind=='File' then
       p.show_notes=ui.safe(function()
         local r=session.get()
@@ -42,13 +42,17 @@ local function add_maps(p,groups)
         if p.results and not item then return ui.notify('没有选中条目') end
         annotations(r,item and item.id or p.id)
       end)
-      research[#research+1]={'M','查看当前提交的批注',p.show_notes}
+      research[#research+1]={'M','本次提交的批注',p.show_notes}
+    end
+    research[#research+1]={'a','编辑 AI 草稿',action('a')}
+    if p.show_notes and p.kind~='File' then
+      research[#research+1]={prefix..'M','全仓库批注'}
     end
     groups[#groups+1]=research
   end
-  groups[#groups+1]={'导航',{'b','返回上一级',action('b')},{'q','关闭当前视图',action('b')},
-    p.kind=='File' and {'p','阅读路径',action('j')} or {prefix..'j','查看阅读路径'}}
-  help.bind(p.buf,p.kind,groups)
+  groups[#groups+1]={'导航',{'b','返回上一级',action('b')},{'q',nil,action('b')},
+    p.kind=='File' and {'p','阅读路径',action('j')} or {prefix..'j','阅读路径'}}
+  help.bind(p.buf,p.kind,groups,p)
 end
 
 local function annotate(r,ctx)
@@ -95,21 +99,22 @@ local function list_page(r,kind,title,accept,extras,peek)
     if item then accept(item,p) end
   end)
   local search=function() ui.search(p,choose) end
-  local enter=({['File History']='查看此文件 · Tab 展开提交',Evolution='查看相关 hunk · Tab 展开提交'})[kind]
-  local groups={{'查找',{'/','模糊查找 · Esc 保留筛选',search},{'i',nil,search},
-    {'<C-u>','清除筛选',function() ui.filter(p,'') end},
-    {'<CR>',enter or '打开选中项',choose}}}
+  local enter=({History='查看提交', ['File History']='查看文件改动', Evolution='查看相关改动',
+    Files='打开只读文件', Changes='打开只读文件', Path='跳到此位置', Notes='回到批注位置'})[kind]
+  local groups={{'浏览',{'<CR>',enter or '打开选中项',choose},
+    {'/','筛选列表',search},{'i',nil,search}}}
   if peek then
     p.choose=choose
     p.note=ui.safe(function() preview_note(p) end)
     p.note_key=prefix..'m'
     table.insert(groups[1],{'p','开关右侧预览',function() p.show=not p.show; ui.preview(p) end})
-    table.insert(groups[1],{'Ctrl-W l/h','移到预览 / 返回列表'})
+    table.insert(groups[1],{'Ctrl-W l','进入右侧预览'})
     api.nvim_create_autocmd('CursorMoved',{buffer=p.buf,callback=function() ui.preview(p) end})
     api.nvim_create_autocmd('BufWinLeave',{buffer=p.buf,callback=function()
       vim.schedule(function() if not ui.visible(p) then ui.hide_preview(p) end end)
     end})
   end
+  table.insert(groups[1],{'<C-u>','清空筛选',function() ui.filter(p,'') end})
   if extras then vim.list_extend(groups,extras(p)) end
   add_maps(p,groups)
   ui.lines(p.buf,{'  正在读取…'})
@@ -151,8 +156,11 @@ local function keys(spec)
 end
 
 local function reading_keys()
-  return keys({'阅读',{'J','下一条提交',']'},{'K','上一条提交','['},
-    {'s','进入完整源码'},{'f','搜索版本全部文件'},{'d','搜索本次变更文件'}})
+  return keys({'提交',{'J','下一条提交',']'},{'K','上一条提交','['}})
+end
+
+local function file_keys()
+  return keys({'文件',{'d','本次变更文件'},{'f','同版本全部文件'},{'s','进入 Worktree'}})
 end
 
 local function open_item(item,p)
@@ -195,14 +203,14 @@ history=function(r,ctx,path,range)
     browse[#browse+1]={'L','加载更多历史',function()
       if page.more then fetch(page,5000) end
     end}
-    browse[#browse+1]={'G','按 SHA 或 ref 直接打开',ui.safe(function()
+    browse[#browse+1]={'G','打开 SHA 或 ref',ui.safe(function()
       local ref=fn.input('Commit / ref > ')
       if ref~='' then commit(r,git.resolve(r.root,ref)) end
     end)}
     if range then
-      browse[#browse+1]={'F','向后追踪修改或删除',ui.safe(function() forward(r,ctx,range) end)}
+      browse[#browse+1]={'F','查后续修改或删除',ui.safe(function() forward(r,ctx,range) end)}
     end
-    return {browse}
+    return {browse,file_keys()}
   end,peek(r,false))
   p.id,p.path,p.range,p.commits=id,path,range,true
   fetch(p,200)
@@ -214,7 +222,7 @@ forward=function(r,ctx,range)
   local endpoint=git.resolve(r.root,ref)
   if endpoint==ctx.id then error('请选择比当前版本更晚的终点',0) end
   local p=list_page(r,'Evolution','向后追踪  '..short(ctx.id)..' → '..short(endpoint),open_item,
-    function() return {reading_keys()} end,peek(r,false))
+    function() return {reading_keys(),file_keys()} end,peek(r,false))
   p.empty='  没有找到修改或删除候选。请核对范围与分支。'
   p.commits=true
   run(p,{'blame','--reverse','--line-porcelain','-L',range,ctx.id..'..'..endpoint,'--',ctx.path},function(out)
@@ -294,14 +302,14 @@ commit=function(r,id,list,index,anchor)
       if choice and ui.visible(p) then load_patch(p,choice) end
     end)
   end
-  local diff=keys({'Diff',{'<CR>','预览此行的完整文件',function()
+  local diff=keys({'浏览',{'<CR>','打开此行的文件',function()
     local ctx=session.context(r,p)
     if ctx.path then preview(r,ctx) else files(r,p.id,true,p) end
-  end},{'P','选择 merge parent',parents}})
+  end},{'P','切换父提交',parents}})
   if focus then
-    diff[#diff+1]={'<Tab>','聚焦 / 完整提交',ui.safe(function() toggle(p) end)}
+    diff[#diff+1]={'<Tab>','切换聚焦与完整提交',ui.safe(function() toggle(p) end)}
   end
-  add_maps(p,{diff,reading_keys()})
+  add_maps(p,{diff,reading_keys(),file_keys()})
   if cached and cached.focus==focus and cached.id==id and not cached.truncated then
     p.narrow=cached
     display(p,cached)
@@ -332,8 +340,8 @@ preview=function(r,ctx)
   local p=session.push(r,{kind='File',id=ctx.id,path=ctx.path,
     title='File  '..short(ctx.id)..'  ·  只读预览  '..ctx.path})
   ui.lines(p.buf,{'  正在读取…'})
-  add_maps(p,{keys({'文件 · 只读',{'s','进入 Worktree'},{'f','查找版本文件'},
-    {'H','文件历史','h'},{'L','行演进','l'},
+  add_maps(p,{keys({'浏览',{'H','文件历史','h'},{'L','行或选区演进','l'},
+    {'f','同版本全部文件'},{'s','进入 Worktree'},
     {prefix..'s',nil,'s'},{prefix..'f',nil,'f'},{prefix..'h',nil,'h'},{prefix..'l',nil,'l'}})})
   vim.keymap.set('x','L',ui.safe(function() dispatch('l',true) end),
     {buffer=p.buf,nowait=true,desc='选区演进'})
@@ -365,7 +373,7 @@ end
 files=function(r,id,changed,from)
   local kind=changed and 'Changes' or 'Files'
   local p=list_page(r,kind,kind..'  '..short(id),function(row) preview(r,row) end,
-    function() return {keys({'源码',{'s','进入选中文件的完整源码'}})} end,peek(r,true))
+    function() return {keys({'文件',{'s','进入 Worktree'}})} end,peek(r,true))
   p.id=id
   if not changed then
     run(p,{'ls-tree','-r','-z','--name-only',id},function(data)
@@ -407,7 +415,7 @@ annotations=function(r,id)
     elseif ctx.path then preview(r,ctx)
     else commit(r,ctx.id) end
   end,function(page)
-    return {keys({'批注',{'e','打开 Markdown 批注',function()
+    return {keys({'批注',{'e','编辑 Markdown',function()
       local item=ui.item(page)
       if not item then return end
       api.nvim_create_autocmd('BufEnter',{buffer=page.buf,once=true,callback=function()
