@@ -123,6 +123,9 @@ local function test()
     local top=fn.winsaveview().topline
     press('<CR>')
     title('File')
+    local date=value=='old line' and '2025-07-01' or '2025-07-02'
+    wait(function() return vim.wo.winbar:find(date,1,true) end)
+    assert(vim.wo.winbar:find('Read-only  b file.txt',1,true))
     assert(fn.tabpagenr('$')==tabs and api.nvim_get_current_tabpage()==tab)
     assert(fn.expand('%:t')=='b file.txt' and fn.line('.')==line and fn.getline('.')==value)
     press('<Space>fvgb')
@@ -131,6 +134,8 @@ local function test()
     assert(list.query=='fxinp' and #list.results==1)
   end
   preview_file('b file.txt |',1,'first')
+  -- The parent may be outside the history query. Exercise the async fallback.
+  list.repo.dates[git.resolve(repo,'HEAD~2')]=nil
   preview_file('-old line',2,'old line')
   preview_file('+new line',2,'new line')
   press('<CR>')

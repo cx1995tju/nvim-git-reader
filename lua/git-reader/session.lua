@@ -33,7 +33,7 @@ function M.get()
   local root,key=git.repo(path)
   local tip=git.resolve(root,'HEAD')
   local ref=git.read(root,{'symbolic-ref','--short','-q','HEAD'},true) or tip:sub(1,10)
-  return { root=root,key=key,ref=ref,tip=tip,stack={},index=0,origin=snapshot('Origin'),sources={} }
+  return { root=root,key=key,ref=ref,tip=tip,dates={},stack={},index=0,origin=snapshot('Origin'),sources={} }
 end
 
 function M.current(r)
@@ -328,6 +328,11 @@ end
 
 function M.attach()
   local group=api.nvim_create_augroup('GitReaderSessions',{clear=true})
+  api.nvim_create_autocmd({'WinResized','VimResized','TabEnter'},{group=group,callback=function()
+    local r=sessions[tab()]
+    local p=r and active(r)
+    if p and p.kind=='File' then ui.bar(p) end
+  end})
   api.nvim_create_autocmd('TabClosed',{group=group,callback=function()
     vim.schedule(function()
       for t in pairs(sessions) do

@@ -335,6 +335,20 @@ local function test()
   assert(fn.search('^+[*] Historical heading')>0)
   press('<CR>')
   page('File')
+  local function header()
+    return api.nvim_eval_statusline(vim.wo.winbar,{use_winbar=true,maxwidth=api.nvim_win_get_width(0)}).str
+  end
+  local date='2025-08-15'
+  assert(vim.wait(2000,function() return header():find(date,1,true) end),header())
+  assert(header():find('…/专题/100%done/note.org',1,true),header())
+  assert(cur().path:find('docs/reference/',1,true))
+  vim.o.columns=60
+  vim.cmd('redraw!')
+  assert(vim.wait(1000,function() return not header():find('Space fvgh') end))
+  assert(header():find(date,1,true) and header():find('note.org',1,true),header())
+  vim.o.columns=150
+  vim.cmd('redraw!')
+  assert(vim.wait(1000,function() return header():find('Space fvgh') end))
   assert(vim.bo.filetype=='org' and detected=='* Historical heading')
   assert(fn.expand('%:t')=='note.org' and fn.filereadable(fn.expand('%:p'))==0)
   assert(vim.bo.buftype=='nofile' and not vim.bo.modifiable and not vim.bo.modeline)

@@ -204,6 +204,7 @@ local function fetch(p,amount)
     if skip<offset then data=vim.list_slice(data,offset+1) end
     p.more=#data>amount
     if p.more then table.remove(data) end
+    for _,item in ipairs(data) do p.repo.dates[item.id]=item.date end
     if offset>0 and not ui.visible(p) then
       -- Keep the current result order stable while reading a diff.
       p.pending_items,p.loading=data,false
@@ -371,6 +372,15 @@ preview=function(r,ctx)
     title='File  '..short(ctx.id)..'  ·  Read-only  '..ctx.path})
   ui.lines(p.buf,{'  正在读取…'})
   add_maps(p,{trace_keys(p),file_keys()})
+  -- A deleted line opens its parent, which may not be in the loaded list.
+  -- Read that revision's committer date without delaying the blob request.
+  if not r.dates[p.id] then
+    git.job(r.root,{'show','-s','--no-show-signature','--format=%cs',p.id,'--'},function(out,err)
+      if err then return end
+      r.dates[p.id]=vim.trim(out)
+      ui.bar(p)
+    end)
+  end
   run(p,{'cat-file','blob',ctx.id..':'..ctx.path},function(data)
     if data:find('\0',1,true) then
       ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})

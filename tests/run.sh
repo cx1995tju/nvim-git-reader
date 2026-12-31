@@ -16,9 +16,9 @@ printf 'untouched\n' > '中文.md'
 git add .
 git commit -qm 'first revision'
 git mv 'a file.txt' 'b file.txt'
-git commit -qm 'rename input'
+GIT_COMMITTER_DATE='2025-07-01T23:59:00-0700' git commit -qm 'rename input'
 printf 'first\nnew line\nlast\n' > 'b file.txt'
-git commit -qam 'fix input order'
+GIT_COMMITTER_DATE='2025-07-02T00:01:00-0700' git commit -qam 'fix input order'
 printf 'hello\n' > another
 git add .
 git commit -qsm 'fix another'
@@ -45,9 +45,11 @@ git status --porcelain > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git branch --show-current)" = main
 awk 'BEGIN { for(i=1;i<=45;i++) print "line " i }' > 'b file.txt'
-printf '* Historical heading\n** Details\nRead me\n' > 'note.org'
-git add 'b file.txt' note.org
-git commit -qm 'focus base'
+dir='docs/reference/implementation/long directory/专题/100%done'
+mkdir -p "$dir"
+printf '* Historical heading\n** Details\nRead me\n' > "$dir/note.org"
+git add 'b file.txt' "$dir/note.org"
+GIT_COMMITTER_DATE='2025-08-15T10:00:00+0800' git commit -qm 'focus base'
 git mv 'b file.txt' '目标 file.txt'
 git commit -qm 'rename again'
 printf 'unrelated change\n' > aaa

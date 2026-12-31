@@ -73,7 +73,7 @@ function M.commits(data)
     local id, date, author, subject = line:match('^(%x+)\t(.-)\t(.-)\t(.*)$')
     if id then
       local text = id:sub(1, 10) .. '  ' .. date .. '  ' .. subject .. '  · ' .. author
-      items[#items+1] = { id = id, text = text, search = id .. ' ' .. subject .. ' ' .. author }
+      items[#items+1] = { id = id, date = date, text = text, search = id .. ' ' .. subject .. ' ' .. author }
     end
   end
   return items

@@ -56,8 +56,52 @@ end
 
 function M.item(p) return p.results and p.results[M.row(p)] end
 
+-- Keep short paths intact. Fold long paths even on very wide screens.
+local function file_path(path,space)
+  local limit=math.min(40,space)
+  if limit<1 then return '' end
+  if fn.strdisplaywidth(path)<=limit then return path end
+  local parts=vim.split(path,'/',{plain=true})
+  local tail=parts[#parts]
+  for i=#parts-1,math.max(2,#parts-2),-1 do
+    local candidate=parts[i]..'/'..tail
+    if fn.strdisplaywidth('…/'..candidate)>limit then break end
+    tail=candidate
+  end
+  if fn.strdisplaywidth('…/'..tail)<=limit then return '…/'..tail end
+  if fn.strdisplaywidth(tail)<=limit then return tail end
+  -- A single filename may itself be wider than the window. Keep its extension.
+  tail=fn.strcharpart(tail,math.max(0,fn.strchars(tail)-limit))
+  while tail~='' and fn.strdisplaywidth('…'..tail)>limit do
+    tail=fn.strcharpart(tail,1)
+  end
+  return '…'..tail
+end
+
+local function file_bar(p)
+  local width=api.nvim_win_get_width(p.win)
+  local rev=p.id:sub(1,10)..'  '..(p.repo.dates[p.id] or '…')
+  local brand=' Git Reader   '
+  local label='File  '..rev..'  ·  Read-only  '
+  local hint=' '..require('git-reader.keymaps').label()..'gh Help '
+  if width<90 then
+    brand=' '
+    label='File  '..rev..'  ·  RO  '
+  end
+  if width<68 then hint='' end
+  if width<48 then label=rev..'  ' end
+  local space=width-fn.strdisplaywidth(brand..label..hint)-1
+  local path=file_path(M.clean(p.path),space)
+  return '%#Title#'..brand..'%*'..label..path:gsub('%%','%%%%')..
+    ' %=%#Special#'..hint:gsub('%%','%%%%')..'%*'
+end
+
 function M.bar(p)
   if not M.visible(p) then return end
+  if p.kind=='File' and not p.preparing then
+    vim.wo[p.win].winbar=file_bar(p)
+    return
+  end
   local detail=p.detail or ''
   if p.results then
     detail=(#p.query>0 and ('/'..p.query..'  ') or '')..#p.results..'/'..#p.items..
