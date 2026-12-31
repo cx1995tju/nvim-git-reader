@@ -24,7 +24,8 @@ Trace a change ~
   Commit   Press F for file history or L for line or selection history.
   File     Press Space fvF or Space fvL for the same actions.
            Space fvb shows who last changed each line and when.
-  Lists    Press Enter to read the matching diff. D toggles the full diff.
+  Lists    Press F in File History or Evolution to trace later changes.
+           Press K to move up and Enter to read the diff. D shows it all.
   History  Use H to see your visits and gH to return to the initial list.
 
   See |gr-browse| for page shortcuts and |gr-path| for navigation.
@@ -45,8 +46,19 @@ Commit List, File History and Evolution ~
   J / K      Select the next or previous commit.
   L          Load more commits when available.
   G          Open a full commit by SHA or ref.
-  F          In Evolution, choose a later ref to find edits or deletions.
-             Check the diff to distinguish a deletion from a move or rewrite.
+  F          Trace later changes in File History or Evolution. Press F again
+             to change the endpoint. See |gr-future|.
+
+Later changes                                                    *gr-future*
+  The default endpoint is the branch tip captured when reading started.
+  Choose a descendant branch or commit to change it. Results appear above
+  Current. Your filter and selected commit stay in place.
+
+  File History follows later changes through detected renames until deletion.
+  Evolution finds the next change or deletion candidate for each line.
+  It traces through merges to find the original edit when possible.
+  Check the diff for moves, rewrites or conflict resolution. To keep
+  tracing, press L on the new (+) line in Commit, then F in Evolution.
 
 Commit ~
   i          Show the full SHA, parents, timestamp and original message.

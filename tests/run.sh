@@ -70,4 +70,6 @@ git status --porcelain > "$t/before"
 git status --porcelain > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git branch --show-current)" = main
+export NVIM_BIN
+sh "$GR_PLUGIN/tests/forward.sh" "$t"
 echo "PASS  $t"

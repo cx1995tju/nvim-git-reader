@@ -243,13 +243,12 @@ local function test()
   title('Evolution')
   assert(#cur().items>0)
   check_help()
-  local input=fn.input
-  fn.input=function() return head end
+  local timeline=cur()
+  local old_row=ui.item(timeline)
   press('F')
-  fn.input=input
   title('Evolution')
-  assert(#cur().items==1 and cur().items[1].id==git.resolve(repo,'HEAD~'))
-  reader.action('b')
+  assert(cur()==timeline and ui.item(timeline)==old_row)
+  assert(#timeline.future.rows==1 and timeline.items[1].id==git.resolve(repo,'HEAD~'))
   reader.action('b')
   title('File')
   press('<Space>fvgb')

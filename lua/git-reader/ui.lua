@@ -110,6 +110,11 @@ function M.bar(p)
     detail=(#p.query>0 and ('/'..p.query..'  ') or '')..#p.results..'/'..#p.items..
       (p.more and '  L More' or '')..(p.loading and '  …' or '')
   end
+  if p.tracing then detail='Tracing…  '..detail
+  elseif p.future then
+    local n=#p.future.rows
+    detail='→ '..p.future.ref..'  '..(n==0 and 'No later changes found' or n..' later')..'  '..detail
+  end
   local text=M.clean(p.title..'  '..detail):gsub('%%','%%%%')
   if p.preparing then text='正在准备 Worktree  '..p.preparing..' …' end
   local hint=p.kind=='File' and require('git-reader.keymaps').label()..'gh' or 'gh'
@@ -270,23 +275,33 @@ function M.filter(p,query,keep)
     -- Pass only strings across the Lua/Vim boundary for large file trees.
     local matches=fn.matchfuzzy(p.search or {},query)
     p.results={}
-    local used={}
+    local used,past={},{}
     for _,value in ipairs(matches) do
       local n=(used[value] or 0)+1
       used[value]=n
-      p.results[#p.results+1]=p.by_search[value][n]
+      local item=p.by_search[value][n]
+      local group=p.future and not item.future and past or p.results
+      group[#group+1]=item
     end
+    vim.list_extend(p.results,past)
   end
-  local lines,idx={},1
+  local lines,idx,later={},1,0
   for i,item in ipairs(p.results) do
     lines[i]=item.text
-    if old and old.key==item.key then idx=i end
+    if item.future then later=later+1 end
+    if old and (item==old or (p.future and item.id==old.id) or
+        (not p.future and old.key==item.key)) then idx=i end
   end
   if #lines==0 then
     lines[1]=p.loading and '  Loading…' or (#p.items==0 and p.empty or '  No matches')
   end
   M.lines(p.buf,lines)
   api.nvim_buf_clear_namespace(p.buf,ns,0,-1)
+  if p.future and later>0 then
+    -- A virtual divider is never selectable and does not offset list rows.
+    local label='── Current · '..p.id:sub(1,10)..' ──'
+    api.nvim_buf_set_extmark(p.buf,ns,later-1,0,{virt_lines={{{label,'Title'}}}})
+  end
   if p.commits then
     notes.refresh(p)
     for i=0,math.min(#p.results,500)-1 do
@@ -299,7 +314,7 @@ function M.filter(p,query,keep)
   M.preview(p)
 end
 
-function M.add(p,items,append)
+function M.add(p,items,append,keep)
   if not append then p.items,p.search,p.by_search={},{},{} end
   for _,item in ipairs(items) do
     item.text=M.clean(item.text)
@@ -311,7 +326,17 @@ function M.add(p,items,append)
     bucket[#bucket+1]=item
     p.by_search[item.search]=bucket
   end
-  M.filter(p,p.query,append)
+  M.filter(p,p.query,append or keep)
+end
+
+function M.timeline(p,result)
+  local items={}
+  vim.list_extend(items,result.rows)
+  for _,item in ipairs(p.items) do
+    if not item.future then items[#items+1]=item end
+  end
+  p.future=result
+  M.add(p,items,false,true)
 end
 
 -- In insert mode letters such as s, q and gh are ordinary search text.

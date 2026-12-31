@@ -101,6 +101,10 @@ local function show(r,p)
   vim.cmd('keepjumps keepalt hide buffer '..p.buf)
   ui.style(p)
   if p.view then fn.winrestview(p.view) end
+  if p.pending_future then
+    ui.timeline(p,p.pending_future)
+    p.pending_future=nil
+  end
   if p.pending_items then
     ui.add(p,p.pending_items,true)
     p.pending_items=nil

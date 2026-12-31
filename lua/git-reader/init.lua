@@ -7,6 +7,7 @@ local session=require('git-reader.session')
 local notes=require('git-reader.notes')
 local agent=require('git-reader.agent')
 local trees=require('git-reader.worktrees')
+local future=require('git-reader.future')
 local help=require('git-reader.help')
 local M={}
 local keymaps=require('git-reader.keymaps')
@@ -203,7 +204,7 @@ local function fetch(p,amount)
   if p.job then return end
   p.loading=true
   ui.bar(p)
-  local offset=#p.items
+  local offset=#p.items-(p.future and #p.future.rows or 0)
   -- --follow can count unrelated commits in --skip. Page by actual matches.
   local skip=p.path and 0 or offset
   run(p,git.log(p.id,p.path,p.range,skip,amount+1+offset-skip,p.path),function(out)
@@ -240,8 +241,8 @@ history=function(r,ctx,path,range)
       local ref=fn.input('Commit / ref > ')
       if ref~='' then commit(r,git.resolve(r.root,ref)) end
     end)}
-    if range then
-      browse[#browse+1]={'F','Trace later changes',ui.safe(function() forward(r,ctx,range) end)}
+    if path then
+      browse[#browse+1]={'F','Trace / change endpoint',ui.safe(function() forward(page,ctx) end)}
     end
     return {browse,file_keys()}
   end,peek(r,false))
@@ -250,32 +251,29 @@ history=function(r,ctx,path,range)
   fetch(p,200)
 end
 
-forward=function(r,ctx,range)
-  local ref=fn.input('追踪终点 > ',r.ref)
-  if ref=='' then return end
-  local endpoint=git.resolve(r.root,ref)
-  if endpoint==ctx.id then error('请选择比当前版本更晚的终点',0) end
-  local p=list_page(r,'Evolution','向后追踪  '..short(ctx.id)..' → '..short(endpoint),open_item,
-    function() return {reading_keys(),file_keys()} end,peek(r,false))
-  p.empty='  没有找到修改或删除候选。请核对范围与分支。'
-  p.commits=true
-  run(p,{'blame','--reverse','--line-porcelain','-L',range,ctx.id..'..'..endpoint,'--',ctx.path},function(out)
-    local items,missing=git.successors(out,endpoint)
-    local function deleted(i)
-      local focus=missing[i]
-      if not focus then return fill(p,items) end
-      run(p,{'log','--ancestry-path','--full-history','--reverse','-m','--format=%H','--diff-filter=D',
-        focus.parent..'..'..endpoint,'--',focus.path},function(ids)
-        local id=ids:match('^(%x+)')
-        if id then
-          focus.deleted=true
-          items[#items+1]=git.candidate(id,focus)
-        end
-        deleted(i+1)
-      end)
+forward=function(p,ctx)
+  if p.job then return ui.notify('History is still loading') end
+  local r=p.repo
+  local ref,endpoint=r.start_ref or r.ref,r.start_tip or r.tip
+  if p.tried_future then
+    ref=vim.trim(fn.input('Trace to branch or commit > ',p.future and p.future.ref or ref))
+    if ref=='' then return end
+    endpoint=git.resolve(r.root,ref)
+  end
+  p.tried_future,p.tracing=true,true
+  ui.bar(p)
+  p.job=future.load(r.root,ctx,p.range,endpoint,ui.safe(function(rows,err)
+    p.job,p.tracing=nil,nil
+    if not api.nvim_buf_is_valid(p.buf) then return end
+    if err then
+      ui.bar(p)
+      return ui.notify(err)
     end
-    deleted(1)
-  end)
+    for _,row in ipairs(rows) do r.dates[row.id]=row.date end
+    local result={rows=rows,ref=ref,id=endpoint}
+    if ui.visible(p) then ui.timeline(p,result)
+    else p.pending_future=result end
+  end))
 end
 
 local function display(p,model,anchor)
@@ -363,6 +361,10 @@ step=function(r,p,delta)
   end
   local list=p and p.list
   if not list then return ui.notify('请从历史列表打开提交') end
+  -- A delayed trace can prepend rows while this commit is in History.
+  for i,item in ipairs(list.results) do
+    if item.id==p.id and item.focus==p.focus then p.index=i; break end
+  end
   local idx=p.index+delta
   local row=list.results[idx]
   if not row then return ui.notify('已到当前结果边界') end
@@ -708,6 +710,7 @@ end
 function M.open(ref)
   local r=session.get()
   if ref and ref~='' then
+    if r.index>0 and not r.start_tip then r.start_ref,r.start_tip=r.ref,r.tip end
     r.ref,r.tip=ref,git.resolve(r.root,ref)
   end
   history(r,{id=r.tip})

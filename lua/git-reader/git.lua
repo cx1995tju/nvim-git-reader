@@ -284,37 +284,26 @@ end
 -- Reverse blame reports the last surviving commit. Its "previous" field in
 -- reverse traversal identifies the successor to inspect, not proof of deletion.
 function M.successors(data, endpoint)
-  local items, seen, missing = {}, {}, {}
-  local last, number, nextid, path
+  local items,seen={},{}
+  local last,number,source,nextid,path
   for line in data:gmatch('[^\n]+') do
     if line:match('^%x+ ') then
-      last,number = line:match('^(%x+) (%d+) %d+')
-      nextid,path = nil,nil
+      last,number,source=line:match('^(%x+) (%d+) (%d+)')
+      nextid,path=nil,nil
     elseif line:match('^previous ') then
-      nextid,path = line:match('^previous (%x+) (.+)')
-      path = unquote(path)
+      nextid,path=line:match('^previous (%x+) (.+)')
+      path=unquote(path)
     elseif line:match('^filename ') and last and last~=endpoint then
       local old=unquote(line:sub(10))
-      local key=nextid or last..':'..old
+      local key=(nextid or '')..':'..last..':'..old
       if not seen[key] then
-        local focus={path=path or old, old=old, parent=last, ranges={}}
-        seen[key]=focus
-        if nextid then
-          items[#items+1]=M.candidate(nextid,focus)
-        else
-          -- Whole-file deletion leaves no "previous" in reverse blame.
-          missing[#missing+1]=focus
-        end
+        seen[key]={id=nextid,path=path or old,old=old,parent=last,ranges={}}
+        items[#items+1]=seen[key]
       end
-      table.insert(seen[key].ranges,{side='parent',line=tonumber(number)})
+      table.insert(seen[key].ranges,{source=tonumber(source),line=tonumber(number)})
     end
   end
-  return items,missing
-end
-
-function M.candidate(id,focus)
-  return {id=id, focus=focus, text=id:sub(1,10)..'  修改或删除候选  ·  '..
-    focus.path..'  ·  最后保留 '..focus.parent:sub(1,10)}
+  return items
 end
 
 return M
