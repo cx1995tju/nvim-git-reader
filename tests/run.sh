@@ -40,6 +40,7 @@ read -r answer
 EOF
 chmod +x "$t/bin/codex"
 export PATH="$t/bin:$PATH"
+"$NVIM_BIN" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/live.lua")'
 "$NVIM_BIN" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/smoke.lua")'
 git status --porcelain > "$t/after"
 cmp "$t/before" "$t/after"

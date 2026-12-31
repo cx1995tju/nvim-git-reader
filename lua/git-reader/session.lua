@@ -27,10 +27,6 @@ function M.get()
   if state and M.current(state) then return state end
   local name=api.nvim_buf_get_name(0)
   local path=vim.bo.buftype=='' and name~='' and vim.fs.dirname(name) or fn.getcwd()
-  if fn.exists('*FugitiveWorkTree')==1 then
-    local ok,root=pcall(fn.FugitiveWorkTree)
-    if ok and type(root)=='string' and root~='' then path=root end
-  end
   local root,key=git.repo(path)
   local tip=git.resolve(root,'HEAD')
   local ref=git.read(root,{'symbolic-ref','--short','-q','HEAD'},true) or tip:sub(1,10)
@@ -232,28 +228,6 @@ function M.context(r,p)
   local name=api.nvim_buf_get_name(0)
   local root=p and p.root or r.root
   local id=p and p.id or r.tip
-  if vim.bo.filetype=='fugitiveblame' then
-    local text=fn.getline('.')
-    local sha=text:match('^%^?[?*]*(%x+)')
-    assert(sha and not sha:match('^0+$'),'该行还没有对应提交')
-    id=git.resolve(root,sha)
-    local file,ln=text:match('^%^?[?*]*%x+%s+(.-)%s*(%d+)%s+%(')
-    if not file or file=='' then
-      for _,w in ipairs(api.nvim_tabpage_list_wins(tab())) do
-        local b=api.nvim_win_get_buf(w)
-        local path=api.nvim_buf_get_name(b)
-        if vim.bo[b].buftype=='' and vim.startswith(path,root..'/') then
-          file=path:sub(#root+2); break
-        end
-      end
-    end
-    return {id=id,path=file~='' and file or nil,line=tonumber(ln) or row}
-  end
-  if name:match('^fugitive://') and fn.exists('*FugitiveParse')==1 then
-    local object=fn.FugitiveParse(name)[1]
-    local sha,file=object:match('^(%x+):?(.*)')
-    if sha then return {id=git.resolve(root,sha),path=file~='' and file or nil,line=row} end
-  end
   local file=vim.uv.fs_realpath(name) or name
   local base=vim.uv.fs_realpath(root) or root
   if not vim.startswith(file,base..'/') then return {id=id} end

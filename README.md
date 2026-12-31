@@ -6,11 +6,12 @@
 
 从普通文件选择入口。下文以空格作为 `<leader>`。
 
-| 入口 | 打开的列表 | Preview 和 Commit |
+| 入口 | 视图 | 内容 |
 | --- | --- | --- |
 | `Space fvh` | Commit List | 完整提交 |
 | `Space fvl` | Evolution | 当前行或选区涉及的 hunk |
 | `Space fvf` | File History | 当前文件的 diff，跟随 Git 识别出的重命名 |
+| `Space fvb` | Blame | 每行最后修改的日期、短 SHA 和作者 |
 
 1. 在列表按 `/` 筛选 SHA、标题或作者，`Esc` 保留筛选。按 `Enter` 读提交，`J/K` 连续阅读。聚焦的 diff 用 `D` 展开完整提交，再按一次回到原位置。`i` 查看完整提交信息。
 2. 在 Commit 或右侧 Preview 的文件名、diff 行按 `Enter` 读文件。删除行进入 parent，新增行进入当前版本。按 `Space fvgb` 回到原来的行。
@@ -33,9 +34,13 @@ History 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查�
 
 只读 File 按原文件名设置 `filetype`，使用虚拟路径。所有 Git Reader 操作都加 `Space fv` 前缀，包括 `d` 查本次变更、`f` 查版本全部文件、`m` 批注和 `a` 编辑 AI 草稿。
 
-在只读 File 按 `Space fvb` 开关左侧 Blame，按当前版本显示每行最后一次修改的提交日期、短 SHA 和作者，无需检出。两侧同步滚动。侧栏按 `Enter` 读该行的原始改动，`gb` 返回原位置。侧栏按 `q` 关闭，`gh` 速查。
+需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索或 Neo-tree。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
 
-需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Fugitive blame。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
+### Blame
+
+普通文件、只读 File 和 Worktree 按 `Space fvb` 或执行 `:GitReaderBlame` 开关左侧分屏。普通文件和 Worktree 读取当前缓冲区，包括未保存的编辑。修改后自动刷新，未提交行显示 `Uncommitted`。只读 File 按当前阅读的提交追踪，无需检出。
+
+两侧同步滚动。侧栏按 `Enter` 或 `o` 查看原始改动，`O` 读当时的文件，`s` 进入对应 Worktree。支持跨重命名跳转。在 Commit 按 `gb` 返回，在文件中用 `Space fvgb`。侧栏按 `q` 关闭，`gh` 速查。
 
 ### 批注
 

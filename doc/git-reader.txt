@@ -10,6 +10,7 @@ Choose a starting point ~
   Space fvh    Commit List     Browse commits on the current branch
   Space fvl    Evolution       Trace a line or visual selection
   Space fvf    File History    Follow changes to the current file
+  Space fvb    Blame           Show the last change to each line
 
 Read a commit and return ~
   1. Press / and type part of a SHA or subject. Esc keeps the filter.
@@ -69,14 +70,17 @@ Read-only File ~
   all files at this revision. Space fvF follows this file's history.
   Use the same prefix for navigation, notes, AI, and help.
 
-Blame in File ~
-  Space fvb  Toggle a synchronized left split at the displayed revision.
-             Each row shows the commit date, short SHA and author as space
-             permits. No worktree is needed. Folds and wrapping are disabled
-             while the split is open to keep the lines aligned.
-  Enter      In Blame, open the original change, including across renames.
-             Press gb in Commit to return to File with Blame still open.
-  q          In Blame, close just the split.
+Blame in regular files, worktrees and read-only File ~
+  Space fvb  Toggle a synchronized left split with commit dates, short
+             IDs and authors. In editable files, blame follows the buffer,
+             including unsaved changes. New edits show as Uncommitted.
+             In File, blame follows the displayed revision.
+  Enter / o  Open the original change, including across renames.
+  O          Read the original file at the corresponding line.
+  s          Open a worktree for that revision. Space fvs also works.
+  q          Close just the split and restore folds and wrapping.
+
+  Return from Commit with gb and from File or a worktree with Space fvgb.
 
 Navigation                                                         *gr-path*
 
@@ -122,6 +126,7 @@ Commands                                                       *gr-commands*
 
   :GitReader [ref]              Start at a branch, tag or commit
   :GitReaderCommit {ref}        Open a full commit
+  :GitReaderBlame               Toggle blame for the current file
   :GitReaderSource              Open the current revision in a worktree
   :GitReaderSource Neotree      Open the file tree after switching
   :GitReaderSource LeaderfFile  Find files after switching
@@ -131,8 +136,7 @@ Files and worktrees                                             *gr-storage*
   File reads Git objects into a virtual buffer with filetype detection.
   Use Space fvs for real paths, cross-file links and indexes. Wait
   for Source and the commit ID before using Neo-tree or LeaderF. Use
-  Space fvgb to return. From Fugitive blame, Space fvs opens the revision
-  that introduced the selected line.
+  Space fvgb to return.
 
   Opening a worktree or starting a CLI creates or reuses a detached
   worktree. Git Reader keeps it for reuse. Inspect with git worktree list.

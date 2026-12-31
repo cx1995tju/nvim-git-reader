@@ -16,8 +16,8 @@ function M.read(root, args, optional)
   return (r.stdout:gsub('\n$', ''))
 end
 
-function M.job(root, args, callback, limit)
-  local opts, proc, prefix, truncated = {}, nil, '', false
+function M.job(root, args, callback, limit, stdin)
+  local opts, proc, prefix, truncated = {stdin=stdin}, nil, '', false
   if limit then
     -- Bound the preview before buffering a large blob or patch in Neovim.
     opts.stdout = function(_, chunk)
@@ -109,7 +109,8 @@ function M.blame(data)
         meta.date=os.date('!%Y-%m-%d',meta.time+offset)
       elseif key=='filename' then
         group.path=unquote(value)
-        group.text=meta.date..'  '..group.id:sub(1,10)..'  '..meta.author
+        group.uncommitted=group.id:match('^0+$')~=nil
+        group.text=group.uncommitted and 'Uncommitted' or meta.date..'  '..group.id:sub(1,10)..'  '..meta.author
         for n=group.first,group.first+group.count-1 do rows[n]=group end
         group=nil
       end

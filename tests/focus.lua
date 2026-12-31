@@ -103,7 +103,7 @@ local function navigation()
 end
 local function blame()
   local origin=api.nvim_get_current_buf()
-  assert(fn.maparg(' fvb','n')=='')
+  assert(fn.maparg(' fvb','n',false,true).desc=='Git · Toggle blame')
   press('<Space>fvf')
   page('File History')
   press('<CR>')

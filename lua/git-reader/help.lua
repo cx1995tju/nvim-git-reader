@@ -90,7 +90,7 @@ function M.bind(buf,title,groups,p)
   local prefix=title=='File' and keymaps.prefix or ''
   for _,group in ipairs(groups) do
     for i=2,#group do
-      local key,text,cb,desc=unpack(group[i])
+      local key,text,cb,desc=unpack(group[i],1,4)
       if cb then
         vim.keymap.set('n',prefix..key,cb,{buffer=buf,nowait=true,silent=true,desc=text or desc or key})
       end

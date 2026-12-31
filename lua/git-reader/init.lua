@@ -188,11 +188,7 @@ local function trace_keys(p)
     {buffer=p.buf,nowait=true,desc='Selection history'})
   local trace=keys({'Trace',{'F','File history','h'},{'L','Line history','l'}})
   if p.kind=='File' then
-    p.open_blame=function(group,row)
-      local focus={path=group.path,ranges={{side='commit',line=row+group.offset}}}
-      commit(p.repo,group.id,nil,nil,{focus=focus})
-    end
-    trace[#trace+1]={'b','Toggle blame',ui.safe(function() blame.toggle(p) end)}
+    trace[#trace+1]={'b','Toggle blame',ui.safe(function() dispatch('blame') end)}
   end
   return trace
 end
@@ -543,6 +539,7 @@ end
 local function jump(r,key)
   if key=='b' or key=='B' then
     local idx=r.index+(key=='b' and -1 or 1)
+    if idx==0 and r.from_blame then return session.go(r,0) end
     if r.stack[idx] then return session.go(r,idx) end
     return ui.notify(key=='b' and 'No earlier page' or 'No later page')
   elseif key=='home' then return session.home(r)
@@ -575,7 +572,21 @@ local function source(r,ctx,p,after)
   return session.source(r,ctx,after)
 end
 
+local function open_blame(group,row,mode)
+  local r=session.get()
+  if r.index==0 then r.from_blame=true end
+  local ctx={id=group.id,path=group.path,line=row+group.offset}
+  if mode=='file' then return preview(r,ctx) end
+  if mode=='source' then return session.source(r,ctx) end
+  local focus={path=ctx.path,ranges={{side='commit',line=ctx.line}}}
+  commit(r,ctx.id,nil,nil,{focus=focus})
+end
+
 dispatch=function(key,visual)
+  if key=='blame' then
+    local p=vim.b.git_reader=='File' and session.current(session.get()) or nil
+    return blame.toggle(p,open_blame)
+  end
   if key=='j' then
     local r,resumed=session.resume_history()
     if not r then return ui.notify('No active history') end
@@ -642,6 +653,8 @@ function M.setup(opts)
   keymaps.setup(opts.prefix or '<leader>fv',ui.safe(dispatch))
   api.nvim_create_user_command('GitReader',ui.safe(function(args) M.open(args.args) end),
     {nargs='?',desc='Browse history [branch / commit]',force=true})
+  api.nvim_create_user_command('GitReaderBlame',ui.safe(function() dispatch('blame') end),
+    {desc='Toggle blame for the current file or revision',force=true})
   local tools={'Neotree','LeaderfFile'}
   api.nvim_create_user_command('GitReaderSource',ui.safe(function(args)
     local tool=args.args

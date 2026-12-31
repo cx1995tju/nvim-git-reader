@@ -4,7 +4,7 @@ local M={}
 local dispatch
 local actions={
   h={'v','Commit history'}, f={'h','File history'}, l={'l','Line history'},
-  H={'j','History'}, a={'a','AI prompt'}, gb={'b','Back'}, gB={'B','Forward'},
+  b={'blame','Toggle blame'}, H={'j','History'}, a={'a','AI prompt'}, gb={'b','Back'}, gB={'B','Forward'},
   gH={'home','Home'}, q={'q','Quit reader'}, s={'s','Open worktree'},
   S={'S','Previous source'}, c={'c','Previous commit'}, o={'o','First commit view'},
 }
@@ -28,13 +28,9 @@ local installed={}
 function M.refresh()
   if vim.b.git_reader then return end
   local buf=api.nvim_get_current_buf()
-  local ft=vim.bo.filetype
-  local fugitive=ft=='fugitive' or ft=='fugitiveblame'
-  local source=vim.t.git_reader_commit and (fugitive or vim.bo.buftype=='')
-  local keys=(fugitive or vim.bo.buftype=='') and 'h l f' or ''
-  if source or fugitive then keys=keys..' a' end
-  if source then keys=keys..' gb gB H gH q S c o' end
-  if fugitive then keys=keys..' s' end
+  local source=vim.t.git_reader_commit and vim.bo.buftype==''
+  local keys=vim.bo.buftype=='' and 'h l f b' or ''
+  if source then keys=keys..' a gb gB H gH q S c o' end
   local old=installed[buf]
   if old and old.keys==keys and old.prefix==M.prefix then return end
   for _,map in ipairs(old and old.maps or {}) do
@@ -52,7 +48,7 @@ function M.refresh()
   end
   for key in keys:gmatch('%S+') do add('n',key) end
   if keys~='' then add('x','l') end
-  if source or fugitive then add('x','a') end
+  if source then add('x','a') end
   installed[buf]={keys=keys,prefix=M.prefix,maps=maps}
 end
 
