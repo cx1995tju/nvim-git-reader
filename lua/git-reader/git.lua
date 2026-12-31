@@ -3,7 +3,7 @@ local fn = vim.fn
 
 -- Use argv throughout: paths, subjects and ref names are never shell programs.
 local function command(root, args)
-  local argv = { 'git', '--no-pager', '--literal-pathspecs', '-C', root, '-c', 'color.ui=false' }
+  local argv = { 'git', '--no-pager', '--literal-pathspecs', '-C', root, '-c', 'color.ui=false', '-c', 'core.quotePath=false' }
   return vim.list_extend(argv, args)
 end
 
@@ -46,10 +46,17 @@ function M.repo(dir)
   return root, fn.sha256(vim.uv.fs_realpath(common) or common):sub(1, 20)
 end
 
-local fmt = '--format=%H%x09%cs%x09%an%x09%s'
-function M.log(ref, path, range, skip, count)
-  local args = { 'log', '--no-show-signature', '--no-patch', fmt,
+local fmt = '%H%x09%cs%x09%an%x09%s'
+function M.log(ref, path, range, skip, count, focused)
+  local args = { 'log', '--no-show-signature',
     '--skip=' .. skip, '-n', tostring(count) }
+  if focused then
+    vim.list_extend(args, { '--format=%x00'..fmt, '-M', '--no-ext-diff', '--no-textconv',
+      '--src-prefix=a/', '--dst-prefix=b/', '--no-relative' })
+    if not range then vim.list_extend(args, { '--name-status', '-z' }) end
+  else
+    vim.list_extend(args, { '--no-patch', '--format='..fmt })
+  end
   if path and range then
     vim.list_extend(args, { '-L', range .. ':' .. path, ref })
   elseif path then
@@ -72,23 +79,85 @@ function M.commits(data)
   return items
 end
 
+-- Git quotes special characters in -L and porcelain blame even with quotePath off.
+local function unquote(path)
+  if not path or path:sub(1,1) ~= '"' then return path end
+  local escapes = { a='\a', b='\b', t='\t', n='\n', v='\v', f='\f', r='\r' }
+  return (path:sub(2,-2):gsub('\\(.)', function(c) return escapes[c] or c end))
+end
+
+local function line_focus(patch, fallback)
+  local header = patch:match('^(.-)\n@@ ') or patch
+  local old = unquote(header:match('\n%-%-%- ([^\n]+)'))
+  local new = unquote(header:match('\n%+%+%+ ([^\n]+)'))
+  old = old and old:match('^a/(.-)\t?$')
+  new = new and new:match('^b/(.-)\t?$')
+  local focus = { path=new or old or fallback, old=old, ranges={} }
+  -- -L can cover several disconnected changes in one range. Use the
+  -- first added line of each block, or its first removal for pure deletions.
+  local a,b,block
+  for line in patch:gmatch('[^\n]+') do
+    local mark=line:sub(1,1)
+    if line:match('^@@ ') then
+      a,b=line:match('^@@ %-(%d+)[^ ]* %+(%d+)')
+      a,b,block=tonumber(a),tonumber(b),nil
+    elseif a and mark==' ' then
+      a,b,block=a+1,b+1,nil
+    elseif a and (mark=='-' or mark=='+') then
+      if not block then
+        block={side='parent',line=a}
+        table.insert(focus.ranges,block)
+      end
+      if mark=='-' then a=a+1
+      else
+        if block.side=='parent' then block.side,block.line='commit',b end
+        b=b+1
+      end
+    end
+  end
+  return focus
+end
+
+-- Keep each row independent of list order, including after fuzzy filtering.
+function M.history(data, path, range)
+  if not path then return M.commits(data) end
+  local items = {}
+  local separator = range and '\0' or '\0\0'
+  for _,record in ipairs(vim.split(data:sub(2), separator, {plain=true,trimempty=true})) do
+    local header,body = record:match('^([^\n%z]+)[\n%z](.*)$')
+    local item = M.commits(header or record)[1]
+    if item then
+      if range then
+        item.focus = line_focus(body or '', path)
+      else
+        local tokens = vim.split(body or '', '\0', {plain=true})
+        local status,old,new = tokens[1]:match('%u'),tokens[2],tokens[3]
+        local rename = status=='R' or status=='C'
+        item.focus = { path=rename and new or old or path, old=old, deleted=status=='D' }
+      end
+      table.insert(items,item)
+    end
+  end
+  return items
+end
+
 function M.meta(id)
   return { 'show', '-s', '--no-show-signature', '--format=%P%ncommit %H%n%an  ·  %ai%n%n%B', id, '--' }
 end
 
-function M.patch(id, parent)
-  local args = { 'diff-tree', '-r', '--root', '-M', '--raw', '-z', '-p', '--no-commit-id',
+function M.patch(id, parent, paths)
+  local args = { 'diff-tree', '-r', '--root', '-M', '--raw', '-z', '--no-commit-id',
     '--no-ext-diff', '--no-textconv', '--no-color', '--no-relative', '--src-prefix=a/', '--dst-prefix=b/' }
+  if paths ~= false then args[#args+1] = '-p' end
   if parent then args[#args+1] = parent end
-  return vim.list_extend(args, { id, '--' })
+  vim.list_extend(args, { id, '--' })
+  return vim.list_extend(args, paths or {})
 end
 
 -- Parse -z raw records instead of guessing filenames from quoted diff headers.
-function M.parse(data, id, parent)
-  local files, locations, lines = {}, {}, {}
-  if data == '' then return files, locations, lines end
-  local split = assert(data:find('\0\0', 1, true), '无法解析 Git diff-tree')
-  local tokens = vim.split(data:sub(1, split-1), '\0', { plain=true })
+function M.files(raw, id, parent)
+  local files = {}
+  local tokens = vim.split(raw, '\0', {plain=true,trimempty=true})
   local i = 1
   while i <= #tokens do
     local status = assert(tokens[i]:match(' (%u)%d*$'))
@@ -100,6 +169,14 @@ function M.parse(data, id, parent)
       old = old, new = new, status = status, line = 1,
       text = status .. '  ' .. (old ~= new and (old .. ' → ') or '') .. new }
   end
+  return files
+end
+
+function M.parse(data, id, parent)
+  if data == '' then return {}, {}, {} end
+  local split = assert(data:find('\0\0', 1, true), '无法解析 Git diff-tree')
+  local files = M.files(data:sub(1,split-1),id,parent)
+  local locations,lines = {},{}
   local file, oldline, newline, n = nil, nil, nil, 0
   for line in data:sub(split+2):gmatch('([^\n]*)\n') do
     if line:match('^diff %-%-git ') then
@@ -130,18 +207,37 @@ end
 -- Reverse blame reports the last surviving commit. Its "previous" field in
 -- reverse traversal identifies the successor to inspect, not proof of deletion.
 function M.successors(data, endpoint)
-  local items, seen, last = {}, {}, nil
+  local items, seen, missing = {}, {}, {}
+  local last, number, nextid, path
   for line in data:gmatch('[^\n]+') do
-    local hash = line:match('^(%x+) %d+ %d+')
-    if hash then last = hash end
-    local nextid, path = line:match('^previous (%x+) (.+)')
-    if nextid and last and last ~= endpoint and not seen[nextid] then
-      seen[nextid] = true
-      items[#items+1] = { id=nextid, text=nextid:sub(1,10) .. '  修改或删除候选  ·  ' ..
-        path .. '  ·  最后保留 ' .. last:sub(1,10) }
+    if line:match('^%x+ ') then
+      last,number = line:match('^(%x+) (%d+) %d+')
+      nextid,path = nil,nil
+    elseif line:match('^previous ') then
+      nextid,path = line:match('^previous (%x+) (.+)')
+      path = unquote(path)
+    elseif line:match('^filename ') and last and last~=endpoint then
+      local old=unquote(line:sub(10))
+      local key=nextid or last..':'..old
+      if not seen[key] then
+        local focus={path=path or old, old=old, parent=last, ranges={}}
+        seen[key]=focus
+        if nextid then
+          items[#items+1]=M.candidate(nextid,focus)
+        else
+          -- Whole-file deletion leaves no "previous" in reverse blame.
+          missing[#missing+1]=focus
+        end
+      end
+      table.insert(seen[key].ranges,{side='parent',line=tonumber(number)})
     end
   end
-  return items
+  return items,missing
+end
+
+function M.candidate(id,focus)
+  return {id=id, focus=focus, text=id:sub(1,10)..'  修改或删除候选  ·  '..
+    focus.path..'  ·  最后保留 '..focus.parent:sub(1,10)}
 end
 
 function M.worktree(repo, id, callback)

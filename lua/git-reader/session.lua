@@ -127,16 +127,32 @@ function M.find(r,test,start)
   end
 end
 
+function M.position(model,row)
+  local at=model.locations[row] or (model.focus and model.locations[model.row]) or {}
+  return {id=at.id or model.id,path=at.path,line=at.line,commit=model.id,offset=row,
+    parent=model.parent,focus=model.focus,model=model.focus and model}
+end
+
 function M.context(r,p)
   local row=fn.line('.')
   if p and p.kind=='Commit' then
-    local at=p.locations and p.locations[row] or {}
-    return {id=at.id or p.id,path=at.path,line=at.line,commit=p.id,offset=row,parent=p.parent}
+    return M.position(p.model or p,row)
   elseif p and p.kind=='File' then
     return {id=p.id,path=p.path,line=row}
   elseif p and p.results then
     local item=ui.item(p)
     if item and item.anchor then return item.anchor end
+    if item and item.focus then
+      if p.preview_model and p.preview_item==item then
+        return M.position(p.preview_model,p.preview_model.row)
+      end
+      local focus=item.focus
+      local target=focus.ranges and focus.ranges[1]
+      local old=focus.deleted or (target and target.side=='parent')
+      local parent=focus.parent or (old and git.resolve(r.root,item.id..'^') or nil)
+      return {id=old and parent or item.id,commit=item.id,parent=parent,focus=focus,
+        path=old and focus.old or focus.path,line=target and target.line or 1}
+    end
     if item then return {id=item.id or r.tip,path=item.path,line=item.line} end
     error('没有选中条目',0)
   elseif p and p.ctx then return p.ctx end

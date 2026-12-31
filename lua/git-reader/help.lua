@@ -9,7 +9,7 @@ local pairs_of_keys = {
   m = {'a', 'm  a', '添加批注 / AI 草稿'},
   b = {'q', 'b  q', '返回 / 关闭'},
 }
-local aliases = {['<CR>']='Enter', ['<C-u>']='Ctrl-U'}
+local aliases = {['<Tab>']='Tab', ['<CR>']='Enter', ['<C-u>']='Ctrl-U'}
 local function labels(groups)
   local lines, marks = {}, {}
   for _,group in ipairs(groups) do

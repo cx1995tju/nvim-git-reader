@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+NVIM_BIN=${NVIM_BIN:-nvim}
 cd "$(dirname "$0")/.."
 export GR_PLUGIN="$PWD"
 t=$(mktemp -d "${TMPDIR:-/tmp}/gr-test.XXXXXXXX")
@@ -39,7 +40,28 @@ read -r answer
 EOF
 chmod +x "$t/bin/codex"
 export PATH="$t/bin:$PATH"
-"${NVIM_BIN:-nvim}" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/smoke.lua")'
+"$NVIM_BIN" --headless -u NONE -i NONE -n 'b file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/smoke.lua")'
+git status --porcelain > "$t/after"
+cmp "$t/before" "$t/after"
+test "$(git branch --show-current)" = main
+awk 'BEGIN { for(i=1;i<=45;i++) print "line " i }' > 'b file.txt'
+git add 'b file.txt'
+git commit -qm 'focus base'
+git mv 'b file.txt' '目标 file.txt'
+git commit -qm 'rename again'
+printf 'unrelated change\n' > aaa
+printf 'unrelated change\n' > zzz
+awk 'BEGIN { for(i=1;i<=45;i++) print (i==3 ? "other hunk" : i==40 ? "target change" : "line " i) }' > '目标 file.txt'
+git add aaa zzz '目标 file.txt'
+git commit -qm 'focus edit' -m 'explanation in body'
+(
+  export GIT_INDEX_FILE="$t/drop-index"
+  git read-tree HEAD
+  git update-index --force-remove -- '目标 file.txt' aaa
+  git branch drop "$(git commit-tree "$(git write-tree)" -p HEAD -m 'drop file')"
+)
+git status --porcelain > "$t/before"
+"$NVIM_BIN" --headless -u NONE -i NONE -n '目标 file.txt' -c 'lua dofile(vim.env.GR_PLUGIN.."/tests/focus.lua")'
 git status --porcelain > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git branch --show-current)" = main

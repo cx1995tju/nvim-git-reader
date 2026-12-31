@@ -81,7 +81,7 @@ local function cancel_preview(p)
     pcall(p.preview_job.kill,p.preview_job,15)
     p.preview_job=nil
   end
-  p.preview_item=nil
+  p.preview_item,p.preview_model=nil,nil
 end
 
 function M.hide_preview(p)
@@ -146,13 +146,13 @@ function M.preview(p)
   M.lines(b,{'  …'})
   vim.defer_fn(function()
     if tick~=p.tick or not M.visible(p) or not api.nvim_buf_is_valid(b) then return end
-    p.preview_job=p.peek(row,function(lines,syntax,ready)
+    p.preview_job=p.peek(row,function(lines,syntax,ready,model)
       if tick~=p.tick or not api.nvim_buf_is_valid(b) then return end
       p.preview_job=nil
-      p.preview_ready=ready
+      p.preview_ready,p.preview_model=ready,model
       M.lines(b,lines)
       vim.bo[b].syntax=syntax or ''
-      api.nvim_win_set_cursor(p.pwin,{1,0})
+      api.nvim_win_set_cursor(p.pwin,{model and model.row or 1,0})
     end)
   end,90)
 end

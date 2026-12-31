@@ -1,5 +1,6 @@
 local api,fn=vim.api,vim.fn
 local git=require('git-reader.git')
+local detail=require('git-reader.detail')
 local ui=require('git-reader.ui')
 local session=require('git-reader.session')
 local notes=require('git-reader.notes')
@@ -57,7 +58,9 @@ local function preview_note(p)
     return ui.notify(p.preview_ready==false and '请等待预览加载完成' or '当前预览无法定位文本行')
   end
   local ctx={id=item.id}
-  if item.path then
+  if p.preview_model and p.preview_item==item then
+    ctx=session.position(p.preview_model,fn.line('.'))
+  elseif item.path then
     ctx.path,ctx.line=item.path,fn.line('.')
   else
     -- Preview includes a diffstat. Commit has a different header and file list.
@@ -81,9 +84,10 @@ local function list_page(r,kind,title,accept,extras,peek)
     if item then accept(item,p) end
   end)
   local search=function() ui.search(p,choose) end
+  local enter=({['File History']='查看此文件 · Tab 展开提交',Evolution='查看相关 hunk · Tab 展开提交'})[kind]
   local groups={{'查找',{'/','模糊查找 · Esc 保留筛选',search},{'i',nil,search},
     {'<C-u>','清除筛选',function() ui.filter(p,'') end},
-    {'<CR>','打开选中项',choose}}}
+    {'<CR>',enter or '打开选中项',choose}}}
   if peek then
     p.choose=choose
     p.note=ui.safe(function() preview_note(p) end)
@@ -108,6 +112,12 @@ end
 
 local function peek(r,isfile)
   return function(item,done)
+    if item.focus then
+      return detail.load(r.root,item.id,nil,item.focus,function(model,err)
+        if err then return done(split(err)) end
+        done(model.lines,'git',true,model)
+      end,true)
+    end
     local args=isfile and {'cat-file','blob',item.id..':'..item.path} or
       {'show','--no-show-signature','--no-ext-diff','--no-textconv','--stat','--patch',
         '--diff-merges=first-parent','-M','--no-relative','--src-prefix=a/','--dst-prefix=b/',
@@ -143,8 +153,11 @@ local function fetch(p,amount)
   p.loading=true
   ui.bar(p)
   local offset=#p.items
-  run(p,git.log(p.id,p.path,p.range,offset,amount+1),function(out)
-    local data=git.commits(out)
+  -- --follow can count unrelated commits in --skip. Page by actual matches.
+  local skip=p.path and 0 or offset
+  run(p,git.log(p.id,p.path,p.range,skip,amount+1+offset-skip,p.path),function(out)
+    local data=git.history(out,p.path,p.range)
+    if skip<offset then data=vim.list_slice(data,offset+1) end
     p.more=#data>amount
     if p.more then table.remove(data) end
     if offset>0 and not ui.visible(p) then
@@ -193,57 +206,95 @@ forward=function(r,ctx,range)
     function() return {reading_keys()} end,peek(r,false))
   p.empty='  没有找到修改或删除候选。请核对范围与分支。'
   p.commits=true
-  run(p,{'blame','--reverse','--line-porcelain','-L',range,ctx.id..'..'..endpoint,'--',ctx.path},
-    function(out) fill(p,git.successors(out,endpoint)) end)
+  run(p,{'blame','--reverse','--line-porcelain','-L',range,ctx.id..'..'..endpoint,'--',ctx.path},function(out)
+    local items,missing=git.successors(out,endpoint)
+    local function deleted(i)
+      local focus=missing[i]
+      if not focus then return fill(p,items) end
+      run(p,{'log','--ancestry-path','--full-history','--reverse','-m','--format=%H','--diff-filter=D',
+        focus.parent..'..'..endpoint,'--',focus.path},function(ids)
+        local id=ids:match('^(%x+)')
+        if id then
+          focus.deleted=true
+          items[#items+1]=git.candidate(id,focus)
+        end
+        deleted(i+1)
+      end)
+    end
+    deleted(1)
+  end)
+end
+
+local function display(p,model,anchor)
+  p.model,p.files,p.locations=model,model.files,model.locations
+  p.parent,p.parents=model.parent,model.parents
+  local label=model.focus and (model.focus.ranges and 'Hunk' or 'File') or 'Full'
+  p.title='Commit  '..short(p.id)..(p.parent and '  ← '..short(p.parent) or '  · root')
+  if p.focus then p.title=p.title..'  '..label..'  '..p.focus.path..'  ·  Tab 切换' end
+  p.detail=p.list and (p.index..'/'..#p.list.results) or ''
+  ui.bar(p)
+  ui.lines(p.buf,model.lines)
+  vim.bo[p.buf].syntax='git'
+  local row=anchor and anchor.offset
+  if anchor and anchor.patch_line then row=model.offset+anchor.patch_line end
+  ui.cursor(p,row or model.row or 1)
 end
 
 local function load_patch(p,parent,anchor)
-  local r=p.repo
-  p.parent=parent
-  local id=p.id
-  p.title='Commit  '..short(id)..(parent and '  ← '..short(parent) or '  · root')
-  p.detail=p.list and (p.index..'/'..#p.list.results) or ''
-  p.locations,p.files={},nil
-  ui.bar(p)
-  run(p,git.patch(id,parent),function(out)
-    local changed,loc,diff=git.parse(out,id,parent)
-    local lines=vim.list_extend({},p.header)
-    lines[#lines+1]=''
-    for _,file in ipairs(changed) do
-      lines[#lines+1]=ui.clean(file.text)
-      p.locations[#lines]=file
-    end
-    lines[#lines+1]=''
-    local offset=anchor and anchor.offset
-    if anchor and anchor.patch_line then offset=#lines+anchor.patch_line end
-    for i,l in pairs(loc) do p.locations[#lines+i]=l end
-    vim.list_extend(lines,diff)
-    p.files=changed
-    ui.lines(p.buf,lines)
-    vim.bo[p.buf].syntax='git'
-    ui.cursor(p,offset or 1)
+  if p.job then p.job:kill() end
+  p.full,p.narrow,p.model,p.files,p.locations=nil,nil,nil,nil,{}
+  ui.lines(p.buf,{'  正在读取…'})
+  p.job=detail.load(p.repo.root,p.id,parent,p.focus,function(model,err)
+    p.job=nil
+    if err then return ui.lines(p.buf,split(err)) end
+    if p.focus then p.narrow=model end
+    display(p,model,anchor)
+  end)
+end
+
+local function toggle(p)
+  if p.job or not p.narrow then return end
+  if p.model==p.full then
+    display(p,p.narrow)
+    return fn.winrestview(p.saved_view)
+  end
+  local function expand()
+    p.saved_view=fn.winsaveview()
+    display(p,p.full,{offset=detail.match(p.full,p.narrow,p.saved_view.lnum)})
+  end
+  if p.full then return expand() end
+  p.job=detail.load(p.repo.root,p.id,p.parent,nil,function(model,err)
+    p.job=nil
+    if err then return ui.notify(err) end
+    p.full=model
+    if ui.visible(p) then api.nvim_win_call(p.win,expand) end
   end)
 end
 
 commit=function(r,id,list,index,anchor)
-  local p=session.push(r,{kind='Commit',id=id,list=list,index=index,title='Commit  '..short(id)})
-  ui.lines(p.buf,{'  正在读取…'})
+  local focus=anchor and anchor.focus or (list and list.results[index].focus)
+  local cached=list and list.preview_model
+  local p=session.push(r,{kind='Commit',id=id,list=list,index=index,focus=focus,title='Commit  '..short(id)})
   local function parents()
     if not p.parents or #p.parents<2 then return ui.notify('当前提交没有多个 parent') end
     vim.ui.select(p.parents,{prompt='比较 Parent'},function(choice)
       if choice and ui.visible(p) then load_patch(p,choice) end
     end)
   end
-  add_maps(p,{keys({'Diff',{'<CR>','预览此行的完整文件',function()
+  local diff=keys({'Diff',{'<CR>','预览此行的完整文件',function()
     local ctx=session.context(r,p)
     if ctx.path then preview(r,ctx) else files(r,p.id,true,p) end
-  end},{'P','选择 merge parent',parents}}),reading_keys()})
-  run(p,git.meta(id),function(data)
-    local ids,header=data:match('^([^\n]*)\n(.*)$')
-    p.parents=vim.split(ids,' ',{trimempty=true})
-    p.header=split(header)
-    load_patch(p,(anchor and anchor.parent) or p.parents[1],anchor)
-  end)
+  end},{'P','选择 merge parent',parents}})
+  if focus then
+    diff[#diff+1]={'<Tab>','聚焦 / 完整提交',ui.safe(function() toggle(p) end)}
+  end
+  add_maps(p,{diff,reading_keys()})
+  if cached and cached.focus==focus and cached.id==id and not cached.truncated then
+    p.narrow=cached
+    display(p,cached)
+  else
+    load_patch(p,anchor and anchor.parent,anchor)
+  end
 end
 
 step=function(r,p,delta)
@@ -303,8 +354,8 @@ files=function(r,id,changed,from)
   else
     run(p,git.meta(id),function(meta)
       local parent=meta:match('^(%x+)')
-      run(p,git.patch(id,parent),function(out)
-        local changed_files=git.parse(out,id,parent)
+      run(p,git.patch(id,parent,false),function(out)
+        local changed_files=git.files(out,id,parent)
         fill(p,changed_files)
       end)
     end)
@@ -364,7 +415,7 @@ local function draft(r,ctx,selection)
     ui.bar(p)
     ui.cursor(p,4)
   end
-  run(p,args,function(data)
+  local function evidence(data)
     if not ctx.line or not ctx.path then return render(data) end
     local range=ctx.line..','..(ctx.last or ctx.line)
     p.job=git.job(r.root,git.log(ctx.id,ctx.path,range,0,8),ui.safe(function(out,err)
@@ -372,7 +423,17 @@ local function draft(r,ctx,selection)
       p.job=nil
       render(data,err and {'行历史不可用，请核对该版本的行号。'} or split(out))
     end))
-  end)
+  end
+  if ctx.focus then
+    if ctx.model then return evidence(detail.excerpt(ctx.model,ctx.offset)) end
+    p.job=detail.load(r.root,id,ctx.parent,ctx.focus,function(model,err)
+      p.job=nil
+      if err then return ui.lines(p.buf,split(err)) end
+      evidence(detail.excerpt(model,ctx.offset))
+    end)
+  else
+    run(p,args,evidence)
+  end
 end
 
 local function jump(r,key)

@@ -12,13 +12,19 @@ Quickstart                               *git-reader-quickstart* *gr-start*
   3. 在 diff 的 + 行按 Enter 看提交后的文件，在 - 行看父版本。
   4. 按 b 回原 hunk，J 看下一条，K 看上一条。Space fvv 回到列表。
 
+从文件追踪历史 ~
+  Space fvh   只看这个文件的改动，跟随 Git 识别出的重命名。
+  Space fvl   只看当前行或选区相关的 hunk。F 向后查修改或删除候选。
+  Enter       打开与右侧预览相同的范围，保留提交说明和变更文件总数。
+  Tab         在详情页展开完整提交并定位到原改动，再按一次回原位置。
+  J / K       继续按筛选结果聚焦下一条 / 上一条。d 列出全部变更文件。
+
 查同一版本的其他文件 ~
   快速预览    Space fvf 搜索该版本，Enter 读文件，b 逐级返回。
   完整源码    Space fvs 进入 Worktree。等顶部显示 Source 和提交号，
               再用 Neo-tree 或 LeaderF。Space fvb 回到原阅读位置。
 
 继续追踪 ~
-  Space fvl   查当前行的演进。按 F 选终点分支，查修改或删除候选。
   Space fvj   查看阅读路径，Enter 跳回任意一层。
   m           在 diff 行写批注，Enter 保存。Space fvM 查找并回跳。
   Space fva   编辑 AI 草稿。Y 复制，C 启动默认的 Codex CLI 并发送。
@@ -43,9 +49,10 @@ Quickstart                               *git-reader-quickstart* *gr-start*
   Ctrl-W l/h    移到预览 / 返回列表，两个窗口可独立滚动
   Enter / q     在预览窗口打开选中项 / 关闭预览
   m             给当前行添加批注，Enter 保存，Esc 取消
-                在提交列表或预览摘要上按 m 批注整个提交
+                聚焦视图保留文件或 hunk。普通 History 列表批注整个提交。
   L / G         加载更多历史 / 输入 SHA 或 ref 直接打开
   d / f         变更文件 / 该版本全部文件
+  Tab           文件或行历史的详情页切换聚焦范围和完整提交
   P             在 merge diff 选择 parent，默认第一个
   s             在列表或 diff 中进入完整源码
   b / q         返回上一层
@@ -67,6 +74,7 @@ Quickstart                               *git-reader-quickstart* *gr-start*
 
   在历史文件按 <leader>fvl，Enter 看修改记录。按 F 输入终点分支，
   检查可能替换或删除该行的提交。用 diff 核实移动、重写和删除。
+  若无法匹配行号，显示该文件的 diff。P 可切换 merge parent。
   在 Fugitive blame 按 <leader>fvs 可进入该行所属提交的源码。
   在 Commit 按 a，或在文件按 <leader>fva，补充问题并检查草稿。
   Y 复制全文。Normal 模式按 C 启动 Codex CLI 并发送当前草稿。

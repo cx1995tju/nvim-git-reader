@@ -11,7 +11,17 @@
 3. `b` 回原 hunk，`J/K` 继续读筛选结果。任一专用页面按 `gh` 看当前快捷键。
 4. 需要真实路径和插件时按 `<leader>fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Git blame。按 `<leader>fvb` 回原位置。
 
-首次进入一个提交需要检出文件。用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 可以等切换完成后自动打开对应工具。切换保留文件和光标位置。同一版本的其他文件直接在这个 Tab 中打开，无需再次切换。
+首次进入完整源码时才需检出文件。用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 可以等切换完成后自动打开对应工具。切换保留文件和光标位置。同一版本的其他文件直接在这个 Tab 中打开，无需再次切换。
+
+### 从文件追踪历史
+
+| 入口 | 右侧 Preview 和 Enter 打开的内容 |
+| --- | --- |
+| `<leader>fvh` | 当前文件的 diff，跟随 Git 识别出的重命名 |
+| `<leader>fvl` | 当前行或选区涉及的 hunk。按 `F` 向后查修改或删除候选 |
+| `<leader>fvv` | 整个提交 |
+
+前两个入口保留提交说明和变更文件总数。在详情页按 `Tab` 展开完整提交，光标跟到同一处改动。再按一次回到原位置。`J/K` 继续按筛选结果逐条聚焦，`d` 仍列出全部变更文件。按 `m` 批注或 `a` 生成 AI 草稿时会保留当前文件或 hunk 的上下文。
 
 列表与 Preview 使用原生左右分屏。按 `Ctrl-W l` 进入右侧滚动，`Ctrl-W h` 返回列表。`p` 开关预览，右侧 `Enter` 打开选中项。宽度至少 100 列时自动显示预览，55–99 列时可手动开启。
 

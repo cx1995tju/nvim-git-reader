@@ -10,7 +10,7 @@ function M.add(repo,ctx,body)
   fn.mkdir(dir,'p',448)
   local name=os.date('%Y%m%d-%H%M%S')..'-'..string.format('%.0f',vim.uv.hrtime())..'.md'
   local anchor={id=ctx.id,path=ctx.path,line=ctx.line,commit=ctx.commit,offset=ctx.offset,
-    parent=ctx.parent,patch_line=ctx.patch_line}
+    parent=ctx.parent,patch_line=ctx.patch_line,focus=ctx.focus}
   local lines={'<!-- git-reader '..vim.json.encode(anchor)..' -->',
     '# '..(ctx.commit or ctx.id):sub(1,10)..'  '..(ctx.path or (ctx.patch_line and 'Diff L'..ctx.patch_line) or 'Commit')
       ..(ctx.line and ':'..ctx.line or ''),'',body}
