@@ -33,7 +33,9 @@ History 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查�
 
 只读 File 按原文件名设置 `filetype`，使用虚拟路径。所有 Git Reader 操作都加 `Space fv` 前缀，包括 `d` 查本次变更、`f` 查版本全部文件、`m` 批注和 `a` 编辑 AI 草稿。
 
-需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Git blame。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
+在只读 File 按 `Space fvb` 开关左侧 Blame，按当前版本显示每行最后一次修改的提交日期、短 SHA 和作者，无需检出。两侧同步滚动。侧栏按 `Enter` 读该行的原始改动，`gb` 返回原位置。侧栏按 `q` 关闭，`gh` 速查。
+
+需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Fugitive blame。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
 
 ### 批注
 

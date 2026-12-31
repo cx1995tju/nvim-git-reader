@@ -22,6 +22,7 @@ Read a commit and return ~
 Trace a change ~
   Commit   Press F for file history or L for line or selection history.
   File     Press Space fvF or Space fvL for the same actions.
+           Space fvb shows who last changed each line and when.
   Lists    Press Enter to read the matching diff. D toggles the full diff.
   History  Use H to see your visits and gH to return to the initial list.
 
@@ -67,6 +68,15 @@ Read-only File ~
   Prefix every reader action with Space fv. For example, Space fvf lists
   all files at this revision. Space fvF follows this file's history.
   Use the same prefix for navigation, notes, AI, and help.
+
+Blame in File ~
+  Space fvb  Toggle a synchronized left split at the displayed revision.
+             Each row shows the commit date, short SHA and author as space
+             permits. No worktree is needed. Folds and wrapping are disabled
+             while the split is open to keep the lines aligned.
+  Enter      In Blame, open the original change, including across renames.
+             Press gb in Commit to return to File with Blame still open.
+  q          In Blame, close just the split.
 
 Navigation                                                         *gr-path*
 

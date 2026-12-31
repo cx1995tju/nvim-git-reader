@@ -1,6 +1,7 @@
 local api, fn = vim.api, vim.fn
 local git = require('git-reader.git')
 local ui = require('git-reader.ui')
+local blame = require('git-reader.blame')
 local keymaps = require('git-reader.keymaps')
 local M = {}
 local sessions = {}
@@ -67,6 +68,7 @@ local function save(r)
   if not p.return_preview and p.preview_ready and p.pwin and api.nvim_win_is_valid(p.pwin) then
     p.return_preview={item=p.preview_item,view=api.nvim_win_call(p.pwin,fn.winsaveview),focus=false}
   end
+  blame.hide(p)
   ui.hide_preview(p)
   p.view=fn.winsaveview()
   p.win,p.buf=win(),api.nvim_get_current_buf()
@@ -99,6 +101,7 @@ local function show(r,p)
     p.pending_items=nil
   end
   ui.preview(p)
+  if p.blame then blame.show(p) end
 end
 
 local function hide_reader(r)
@@ -111,6 +114,7 @@ end
 
 local function retire(p)
   if p.kind=='Source' then return end
+  blame.hide(p)
   ui.hide_preview(p)
   if p.job and p.kind~='Worktree' then pcall(p.job.kill,p.job,15) end
   if api.nvim_buf_is_valid(p.buf) and not vim.bo[p.buf].modified then

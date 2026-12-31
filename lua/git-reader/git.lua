@@ -86,6 +86,38 @@ local function unquote(path)
   return (path:sub(2,-2):gsub('\\(.)', function(c) return escapes[c] or c end))
 end
 
+-- Incremental blame emits ranges out of order, without repeating the source
+-- text. Metadata is per commit, but filenames and original line numbers are
+-- per range (including revisions before a rename).
+function M.blame(data)
+  local rows,commits={},{}
+  local group,meta
+  for line in data:gmatch('[^\n]+') do
+    local id,original,first,count=line:match('^(%x+) (%d+) (%d+) (%d+)$')
+    if id then
+      meta=commits[id] or {}
+      commits[id]=meta
+      group={id=id,first=tonumber(first),count=tonumber(count),offset=tonumber(original)-tonumber(first)}
+    elseif group then
+      local key,value=line:match('^(%S+) (.*)$')
+      if key=='author' then meta.author=value:gsub('%c',' ')
+      elseif key=='committer-time' then meta.time=tonumber(value)
+      elseif key=='committer-tz' then
+        local sign,h,m=value:match('^([+-])(%d%d)(%d%d)$')
+        -- Match git log %cs even when the reader is in another time zone.
+        local offset=(tonumber(h)*60+tonumber(m))*(sign=='-' and -60 or 60)
+        meta.date=os.date('!%Y-%m-%d',meta.time+offset)
+      elseif key=='filename' then
+        group.path=unquote(value)
+        group.text=meta.date..'  '..group.id:sub(1,10)..'  '..meta.author
+        for n=group.first,group.first+group.count-1 do rows[n]=group end
+        group=nil
+      end
+    end
+  end
+  return rows
+end
+
 local function line_focus(patch, fallback)
   local header = patch:match('^(.-)\n@@ ') or patch
   local old = unquote(header:match('\n%-%-%- ([^\n]+)'))

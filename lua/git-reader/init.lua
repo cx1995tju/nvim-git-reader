@@ -2,6 +2,7 @@ local api,fn=vim.api,vim.fn
 local git=require('git-reader.git')
 local detail=require('git-reader.detail')
 local ui=require('git-reader.ui')
+local blame=require('git-reader.blame')
 local session=require('git-reader.session')
 local notes=require('git-reader.notes')
 local agent=require('git-reader.agent')
@@ -185,7 +186,15 @@ local function trace_keys(p)
     {buffer=p.buf,silent=true,desc='Edit AI prompt'})
   vim.keymap.set('x',p.kind=='File' and keymaps.prefix..'L' or 'L',ui.safe(function() dispatch('l',true) end),
     {buffer=p.buf,nowait=true,desc='Selection history'})
-  return keys({'Trace',{'F','File history','h'},{'L','Line history','l'}})
+  local trace=keys({'Trace',{'F','File history','h'},{'L','Line history','l'}})
+  if p.kind=='File' then
+    p.open_blame=function(group,row)
+      local focus={path=group.path,ranges={{side='commit',line=row+group.offset}}}
+      commit(p.repo,group.id,nil,nil,{focus=focus})
+    end
+    trace[#trace+1]={'b','Toggle blame',ui.safe(function() blame.toggle(p) end)}
+  end
+  return trace
 end
 
 local function open_item(item,p)
@@ -386,6 +395,7 @@ preview=function(r,ctx)
       ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})
       return
     end
+    p.has_text=#data>0
     ui.lines(p.buf,split(data))
     notes.refresh(p)
     -- Give ftplugins the historical basename and populated buffer. Avoid

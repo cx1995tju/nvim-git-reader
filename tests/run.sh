@@ -14,7 +14,7 @@ git config commit.gpgSign false
 printf 'first\nold line\nlast\n' > 'a file.txt'
 printf 'untouched\n' > '中文.md'
 git add .
-git commit -qm 'first revision'
+GIT_COMMITTER_DATE='2025-06-30T23:30:00-0700' git commit -qm 'first revision'
 git mv 'a file.txt' 'b file.txt'
 GIT_COMMITTER_DATE='2025-07-01T23:59:00-0700' git commit -qm 'rename input'
 printf 'first\nnew line\nlast\n' > 'b file.txt'
