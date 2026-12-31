@@ -1,10 +1,13 @@
 local api, fn = vim.api, vim.fn
 local git = require('git-reader.git')
 local ui = require('git-reader.ui')
+local keymaps = require('git-reader.keymaps')
 local M = {}
 local sessions = {}
 local function tab() return api.nvim_get_current_tabpage() end
 local function win() return api.nvim_get_current_win() end
+
+local function active(r) return r.history or r.stack[r.index] end
 
 local function snapshot(kind)
   return { kind=kind, tab=tab(), win=win(), buf=api.nvim_get_current_buf(), view=fn.winsaveview() }
@@ -12,9 +15,12 @@ end
 
 function M.get()
   local state=sessions[tab()]
-  local page=state and state.stack[#state.stack]
+  local page=state and active(state)
   if page and page.pwin==win() and ui.visible(page) then
     -- Global Git Reader commands act on the selection in the left pane.
+    if page.preview_ready then
+      page.return_preview={item=page.preview_item,view=fn.winsaveview()}
+    end
     api.nvim_set_current_win(page.win)
   end
   if state and M.current(state) then return state end
@@ -27,23 +33,23 @@ function M.get()
   local root,key=git.repo(path)
   local tip=git.resolve(root,'HEAD')
   local ref=git.read(root,{'symbolic-ref','--short','-q','HEAD'},true) or tip:sub(1,10)
-  return { root=root,key=key,ref=ref,tip=tip,stack={},origin=snapshot('Origin'),sources={} }
+  return { root=root,key=key,ref=ref,tip=tip,stack={},index=0,origin=snapshot('Origin'),sources={} }
 end
 
 function M.current(r)
-  local p=r.stack[#r.stack]
+  local p=active(r)
   if p and p.tab==tab() and (p.kind=='Source' or p.buf==api.nvim_get_current_buf()) then return p end
   return nil
 end
 
 -- The original editing tab stays open while reading. Only resume a session
 -- started from this tab and buffer, never one for another checkout.
-function M.resume_path()
+function M.resume_history()
   local current=sessions[tab()]
-  if current and M.current(current) then return current end
+  if current and (M.current(current) or (active(current) or {}).pwin==win()) then return M.get() end
   local selected,latest
   for _,r in pairs(sessions) do
-    local p=r.stack[#r.stack]
+    local p=active(r)
     if p and (r==current or (r.origin.tab==tab() and r.origin.buf==api.nvim_get_current_buf()))
         and ui.visible(p) and (not latest or p.tab>latest.tab) then
       selected,latest=r,p
@@ -58,6 +64,9 @@ end
 local function save(r)
   local p=M.current(r)
   if not p then return end
+  if not p.return_preview and p.preview_ready and p.pwin and api.nvim_win_is_valid(p.pwin) then
+    p.return_preview={item=p.preview_item,view=api.nvim_win_call(p.pwin,fn.winsaveview),focus=false}
+  end
   ui.hide_preview(p)
   p.view=fn.winsaveview()
   p.win,p.buf=win(),api.nvim_get_current_buf()
@@ -76,13 +85,13 @@ local function show(r,p)
     return
   end
   if not r.reader or not api.nvim_win_is_valid(r.reader) then
-    vim.cmd('tabnew')
+    vim.cmd('keepjumps tabnew')
     r.reader=win()
     sessions[tab()]=r
   end
   api.nvim_set_current_win(r.reader)
   p.tab,p.win=tab(),win()
-  api.nvim_win_set_buf(p.win,p.buf)
+  vim.cmd('keepjumps keepalt hide buffer '..p.buf)
   ui.style(p)
   if p.view then fn.winrestview(p.view) end
   if p.pending_items then
@@ -100,16 +109,6 @@ local function hide_reader(r)
   r.reader=nil
 end
 
-function M.push(r,p)
-  save(r)
-  p.buf=ui.scratch(p.kind)
-  p.title=p.title or p.kind
-  p.repo=r
-  r.stack[#r.stack+1]=p
-  show(r,p)
-  return p
-end
-
 local function retire(p)
   if p.kind=='Source' then return end
   ui.hide_preview(p)
@@ -119,32 +118,77 @@ local function retire(p)
   end
 end
 
-function M.back(r,idx)
-  local stack=r.stack
-  idx=idx or (#stack-1)
-  if idx<0 then return end
-  local p=stack[idx] or r.origin
-  local old=stack[#stack]
-  if old then ui.hide_preview(old) end
-  show(r,p)
-  require('git-reader.notes').refresh(p)
-  -- Do not let a hidden reader tab continue showing a discarded page.
-  if p.kind=='Origin' or p.kind=='Source' then
-    hide_reader(r)
+-- Keep both directions alive. Opening new content after going back forks
+-- the trail. Looking at History, choosing a row, or going Home never does.
+local function append(r,p)
+  for i=#r.stack,r.index+1,-1 do
+    if r.stack[i]==r.home then r.home=nil end
+    retire(table.remove(r.stack))
   end
-  while #stack>idx do retire(table.remove(stack)) end
+  r.index=r.index+1
+  r.stack[r.index]=p
+end
+
+function M.push(r,p)
+  save(r)
+  p.buf=ui.scratch(p.kind)
+  p.title=p.title or p.kind
+  p.repo=r
+  if p.kind=='History' then
+    r.history=p
+  else
+    append(r,p)
+  end
+  show(r,p)
+  return p
+end
+
+function M.go(r,idx)
+  local target=idx==0 and r.origin or r.stack[idx]
+  if not target or (idx==r.index and not r.history) then return end
+  if target.kind=='Source' and not api.nvim_tabpage_is_valid(target.tab) then
+    return ui.notify('Worktree tab closed')
+  end
+  local overlay=r.history
+  if not overlay then save(r) end
+  r.history=nil
+  r.index=idx
+  show(r,target)
+  require('git-reader.notes').refresh(target)
+  if target.kind=='Origin' or target.kind=='Source' then hide_reader(r) end
+  if overlay then retire(overlay) end
   if idx==0 then
+    for i=#r.stack,1,-1 do retire(table.remove(r.stack)) end
     for t,state in pairs(sessions) do
-      if state==r then sessions[t]=nil end
+      if state==r then
+        sessions[t]=nil
+        if api.nvim_tabpage_is_valid(t) and vim.t[t].git_reader_commit then
+          vim.t[t].git_reader_commit=nil
+          for _,w in ipairs(api.nvim_tabpage_list_wins(t)) do
+            if vim.wo[w].winbar:find('^%%#Title# Source ') then
+              vim.wo[w].winbar=vim.wo[w].winbar:gsub(' %%=.*$','')
+            end
+          end
+        end
+      end
     end
   end
 end
 
-function M.find(r,test,start)
-  for i=start or #r.stack,1,-1 do
-    local p=r.stack[i]
-    if test(p) then return p,i end
+function M.back(r)
+  if r.history then return M.go(r,r.index) end
+  if r.index>1 then return M.go(r,r.index-1) end
+end
+
+function M.home(r)
+  for i,p in ipairs(r.stack) do
+    if p==r.home then
+      -- Home always focuses the list. Back can restore focus in Preview.
+      if p.return_preview then p.return_preview.focus=false end
+      return M.go(r,i)
+    end
   end
+  if r.index>0 then M.go(r,1) end
 end
 
 function M.position(model,row)
@@ -250,13 +294,13 @@ function M.source(r,ctx,after)
         and vim.bo[api.nvim_win_get_buf(api.nvim_tabpage_get_win(target))].buftype=='' then
       api.nvim_set_current_tabpage(target)
     else
-      vim.cmd('tabnew')
+      vim.cmd('keepjumps tabnew')
       r.sources[ctx.id]=tab()
       sessions[tab()]=r
     end
     vim.cmd('tcd '..fn.fnameescape(root))
     if path then
-      vim.cmd('keepalt hide edit '..fn.fnameescape(path))
+      vim.cmd('keepjumps keepalt hide edit '..fn.fnameescape(path))
       if view then fn.winrestview(view)
       else
         fn.cursor(ctx.line or 1,1)
@@ -266,14 +310,16 @@ function M.source(r,ctx,after)
     local page=snapshot('Source')
     page.id,page.root,page.title=ctx.id,root,'Source  '..ctx.id:sub(1,10)
     vim.t.git_reader_commit=ctx.id
-    vim.wo.winbar='%#Title# Source '..ctx.id:sub(1,10)..' %* %f %=%#Special# <leader>fvb Back %*'
+    keymaps.refresh()
+    vim.wo.winbar='%#Title# Source '..ctx.id:sub(1,10)..' %* %f %=%#Special# '..keymaps.label():gsub('%%','%%%%')..'gb Back %*'
     hide_reader(r)
     if current and current.kind=='File' then
       -- A preview upgraded to its real file occupies one navigation step.
-      table.remove(r.stack)
+      table.remove(r.stack,r.index)
+      r.index=r.index-1
       retire(current)
     end
-    r.stack[#r.stack+1]=page
+    append(r,page)
     if after then after()
     elseif not path then vim.notify('Git Reader · '..page.title..'  使用 <leader>ff 查找文件') end
   end)))

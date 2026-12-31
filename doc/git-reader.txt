@@ -3,33 +3,27 @@
 Quickstart                               *git-reader-quickstart* *gr-start*
 
   Open a file in a Git repository. These examples use Space as <leader>.
-  Press gh for shortcuts on the current page, then ? for this guide.
-  Close this guide with :helpclose.
+  Use gh on a reader page or Space fvgh in a read-only File. Press ?
+  in the shortcut window for this guide. Close the guide with :helpclose.
 
 Choose a starting point ~
-  Space fvv    History         Browse commits on the current branch
-  Space fvh    File History    Follow changes to the current file
+  Space fvh    Commit List     Browse commits on the current branch
   Space fvl    Evolution       Trace a line or visual selection
+  Space fvf    File History    Follow changes to the current file
 
 Read a commit and return ~
-  History  ── Enter ──>  Commit  ── Enter ──>  File
-           <─── b ─────          <─── b ─────
-
   1. Press / and type part of a SHA or subject. Esc keeps the filter.
      Press Enter to read the selected commit.
   2. Press Enter on a + line to read the new file or on a - line to read
-     the parent version.
-  3. Press b to return to that change. J and K follow the filtered list.
-     Press b again to return to the list.
+     the parent version. This also works directly in the right Preview.
+  3. In File, press Space fvgb to return to that line. In Commit, use
+     J and K to continue reading or gb to return to the list.
 
-  In the right Preview, press Enter on a filename or diff line to go
-  straight to File. Press b to resume at the same line in Preview.
-
-Trace a change from Commit or File ~
-  H    Open file history. Enter shows the diff for that file.
-  L    Trace the current line or selection. Enter shows matching hunks.
-  Tab  In either focused diff, toggle the full commit and return.
-  R    Show the reading path. Press R again to close it.
+Trace a change ~
+  Commit   Press F for file history or L for line or selection history.
+  File     Press Space fvF or Space fvL for the same actions.
+  Lists    Press Enter to read the matching diff. D toggles the full diff.
+  History  Use H to see your visits and gH to return to the initial list.
 
   See |gr-browse| for page shortcuts and |gr-path| for navigation.
   For notes and AI, see |gr-evidence|. See also |gr-commands| and |gr-storage|.
@@ -42,9 +36,9 @@ Lists and Preview ~
   p          Toggle the preview beside the list.
   Enter      In Preview, open the file at the cursor. Deleted lines open
              the parent version. The commit header opens the commit.
-  b or q     Close Preview and focus the list.
+  p          In Preview, close it and focus the list.
 
-History, File History and Evolution ~
+Commit List, File History and Evolution ~
   Enter      Open the commit at the scope shown in Preview.
   J / K      Select the next or previous commit.
   L          Load more commits when available.
@@ -57,46 +51,46 @@ Commit ~
              Press i or q to close and keep your place in the diff.
   Enter      Open the file at the current diff line.
   J / K      Read the next or previous commit in the filtered list.
-  Tab        Toggle the full diff from File History or Evolution. If a line
+  D          Toggle the full diff from File History or Evolution. If a line
              cannot be matched, Git Reader shows the entire file diff.
   P          Choose a merge parent. The first parent is the default.
 
-  In history lists, Commit and File, d lists changed files and f lists all files
-  at the revision. Press Enter to read a file or s to open a worktree.
+  F          Follow file history across renames detected by Git.
+  L          Trace a line or selection. Uncommitted changes can shift
+             line numbers. Check them against the committed file.
 
-Commit diff and read-only File ~
-  H          Follow file history across renames detected by Git.
-  L          Trace a line or selection. Unsaved or uncommitted changes can
-             shift line numbers. Check them against the committed file.
-  f          Find another file at this revision.
-  s          Open a worktree at the same file and cursor position.
+Commit lists and Commit ~
+  d / f      Find changed files or all files at this revision.
+  s          Open a worktree at the selected revision.
+
+Read-only File ~
+  Prefix every reader action with Space fv. For example, Space fvf lists
+  all files at this revision. Space fvF follows this file's history.
+  Use the same prefix for navigation, notes, AI, and help.
 
 Navigation                                                         *gr-path*
 
-  b or q     Go back one step.
-  Space fvv  Return to History with the previous filter and selection.
-  R          Toggle the reading path on any read-only Git Reader page.
-             Enter jumps back to a step and discards later steps.
-  Space fvj  Same action, including in a worktree or an editable draft.
-             From the original tab and file, resume its active path.
+  Action             Reader page      File or worktree
+  Back / Forward     gb / gB          Space fvgb / Space fvgB
+  History / Home     H / gH           Space fvH / Space fvgH
+  Quit reader        q                Space fvq
 
-  Default suffixes after <leader>fv are listed below. Local configuration
-  may limit them by page. Use gh for page shortcuts. Worktree and Fugitive
-  buffers keep their normal local mappings.
+  Home is the first list you opened, including a file or line query.
+  Later queries are separate visits. History marks your current visit.
+  Press Enter to jump to any visit or H or q to close History.
+  Going Home and jumping through History preserve forward visits.
+  Opening new content after going back replaces the forward visits.
 
-  v         Commit history         h / l     File / line history
-  d / f     Changed / all files    s         Open worktree
-  [ / ]     Previous / next commit j         Reading path
-  S / c     Previous source / commit view    b / o   Back / first commit
-  m / M     Add / all notes        a         AI prompt
+  In a worktree use Space fvf for file history and Space fvl for line
+  history. Space fvS, Space fvc and Space fvo return to the previous
+  source, previous commit and first commit view respectively.
 
 Notes and AI                                                   *gr-evidence*
 
-  m          Add a note. Enter saves, Esc cancels. History shows counts.
+  m          Add a note. Enter saves, Esc cancels. Lists show counts.
              Line summaries show the latest note without changing the text.
   M          Show notes for the selected commit.
-  N          Reload all repository notes from history, a file list,
-             Preview, Commit or File. Space fvM is the prefix alias.
+  N          Reload all repository notes. In File, use Space fvN.
 
 In Notes ~
   /          Filter notes by commit, path or text.
@@ -106,8 +100,8 @@ In Notes ~
              Cancel is the default. This removes only its local Markdown file.
 
 AI prompts ~
-  a          Prepare a prompt from a commit or file. In a regular file,
-             use Space fva on a line or selection.
+  a          Prepare a prompt. In File or a worktree, use Space fva on a
+             line or selection.
   Y          Copy the draft in Normal mode.
   C          Send the reviewed prompt. By default, Codex CLI runs in the
              commit's worktree with a read-only sandbox. The gp agent
@@ -125,9 +119,9 @@ Commands                                                       *gr-commands*
 Files and worktrees                                             *gr-storage*
 
   File reads Git objects into a virtual buffer with filetype detection.
-  Press s for real paths, cross-file links, indexes and file trees. Wait
+  Use Space fvs for real paths, cross-file links and indexes. Wait
   for Source and the commit ID before using Neo-tree or LeaderF. Use
-  Space fvb to return. From Fugitive blame, Space fvs opens the revision
+  Space fvgb to return. From Fugitive blame, Space fvs opens the revision
   that introduced the selected line.
 
   Opening a worktree or starting a CLI creates or reuses a detached

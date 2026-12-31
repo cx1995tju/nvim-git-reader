@@ -1,7 +1,8 @@
 local api = vim.api
 local M = {}
+local keymaps=require('git-reader.keymaps')
 
-local aliases = {['<Tab>']='Tab', ['<CR>']='Enter'}
+local aliases = {['<CR>']='Enter'}
 local function visible(key,p)
   if not p then return true end
   if key=='L' and p.commits then return p.more end
@@ -20,7 +21,6 @@ local function labels(groups,p)
       -- Only show the page's own actions. Prefix aliases stay in mini.clue.
       if text and cb and visible(key,p) then
         key=aliases[key] or key
-        if key=='b' then key='b / q' end
         local col=#cells%2+1
         keys[col]=math.max(keys[col],vim.fn.strdisplaywidth(key))
         widths[col]=math.max(widths[col],vim.fn.strdisplaywidth(text))
@@ -87,16 +87,21 @@ function M.info(lines)
 end
 
 function M.bind(buf,title,groups,p)
+  local prefix=title=='File' and keymaps.prefix or ''
   for _,group in ipairs(groups) do
     for i=2,#group do
       local key,text,cb,desc=unpack(group[i])
       if cb then
-        vim.keymap.set('n',key,cb,{buffer=buf,nowait=true,silent=true,desc=text or desc or key})
+        vim.keymap.set('n',prefix..key,cb,{buffer=buf,nowait=true,silent=true,desc=text or desc or key})
       end
     end
   end
-  vim.keymap.set('n','gh',function()
+  vim.keymap.set('n',prefix..'gh',function()
     local lines,marks=labels(groups,p)
+    if title=='File' then
+      table.insert(lines,1,'  Prefix  '..keymaps.label())
+      for _,mark in ipairs(marks) do mark[2]=mark[2]+1 end
+    end
     popup(title,lines,marks,'gh')
   end,{buffer=buf,nowait=true,desc='Git Reader · Help'})
 end

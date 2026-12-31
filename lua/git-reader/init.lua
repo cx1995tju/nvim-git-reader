@@ -7,7 +7,7 @@ local notes=require('git-reader.notes')
 local agent=require('git-reader.agent')
 local help=require('git-reader.help')
 local M={}
-local prefix='<leader>fv'
+local keymaps=require('git-reader.keymaps')
 local history,commit,preview,files,step,dispatch,forward,annotations
 
 local function split(s)
@@ -33,7 +33,7 @@ end
 
 local function add_maps(p,groups)
   local function action(key) return ui.safe(function() dispatch(key) end) end
-  if p.kind~='Path' and p.kind~='Draft' then
+  if p.kind~='History' and p.kind~='Draft' then
     local research={'Notes & AI',{'m','Add note',action('m')}}
     if p.peek or p.kind=='Commit' or p.kind=='File' then
       p.show_notes=ui.safe(function()
@@ -49,13 +49,11 @@ local function add_maps(p,groups)
     research[#research+1]={'a','Edit AI prompt',action('a')}
     groups[#groups+1]=research
   end
-  local nav={'Navigation',{'b','Back',action('b')},{'q',nil,action('b')}}
-  if p.kind~='Draft' then
-    p.reading_path=action('j')
-    nav[#nav+1]={'R',p.kind=='Path' and 'Close path' or 'Reading path',p.reading_path}
-    if p.kind=='File' then nav[#nav+1]={'p',nil,p.reading_path} end -- legacy alias
-  end
-  groups[#groups+1]=nav
+  local menu=p.kind=='History'
+  p.navigation={'Navigation',{'gb','Back',action('b')},{'gB','Forward',action('B')},
+    {'H',menu and 'Close history' or 'History',action('j')},{'gH','Home',action('home')},
+    {'q',menu and 'Close' or 'Quit reader',action('q')}}
+  groups[#groups+1]=p.navigation
   help.bind(p.buf,p.kind,groups,p)
 end
 
@@ -65,7 +63,7 @@ local function annotate(r,ctx)
   elseif ctx.patch_line then target=target..'  Diff L'..ctx.patch_line end
   ui.note(target,function(body)
     notes.add(r,ctx,body)
-    notes.refresh(r.stack[#r.stack])
+    notes.refresh(r.stack[r.index])
     vim.notify('批注已保存 · '..target)
   end)
 end
@@ -116,14 +114,13 @@ local function list_page(r,kind,title,accept,extras,peek)
     if item then accept(item,p) end
   end)
   local search=function() ui.search(p,choose) end
-  local enter=({History='Open commit', ['File History']='Open file diff', Evolution='Open matching hunks',
-    Files='Open read-only file', Changes='Open read-only file', Path='Jump to step', Notes='Jump to note'})[kind]
+  local enter=({['Commit List']='Open commit', ['File History']='Open file diff', Evolution='Open matching hunks',
+    Files='Open read-only file', Changes='Open read-only file', History='Jump to step', Notes='Jump to note'})[kind]
   local groups={{'Browse',{'<CR>',enter or 'Open selection',choose},
     {'/','Filter list',search},{'i',nil,search}}}
   if peek then
     p.open_preview_line=ui.safe(function() open_preview_line(p,choose) end)
     p.note=ui.safe(function() preview_note(p) end)
-    p.note_key=prefix..'m'
     table.insert(groups[1],{'p','Toggle preview',function() p.show=not p.show; ui.preview(p) end})
     api.nvim_create_autocmd('CursorMoved',{buffer=p.buf,callback=function() ui.preview(p) end})
     api.nvim_create_autocmd('BufWinLeave',{buffer=p.buf,callback=function()
@@ -166,18 +163,11 @@ local function peek(r,isfile)
   end
 end
 
-local actions={
-  v='Commit history', h='File history', l='Line history', d='Changed files', f='All files at revision',
-  s='Open worktree', ['[']='Previous commit', [']']='Next commit',
-  b='Back', S='Previous source', c='Previous commit view', o='First commit view',
-  j='Reading path', a='AI prompt', m='Add note', M='All notes',
-}
-
 local function keys(spec)
   local g={spec[1]}
   for i=2,#spec do
     local key,text,call=unpack(spec[i])
-    g[#g+1]={key,text,ui.safe(type(call)=='function' and call or function() dispatch(call or key) end),actions[call]}
+    g[#g+1]={key,text,ui.safe(type(call)=='function' and call or function() dispatch(call or key) end)}
   end
   return g
 end
@@ -191,9 +181,11 @@ local function file_keys()
 end
 
 local function trace_keys(p)
-  vim.keymap.set('x','L',ui.safe(function() dispatch('l',true) end),
+  vim.keymap.set('x',keymaps.prefix..'a',ui.safe(function() dispatch('a',true) end),
+    {buffer=p.buf,silent=true,desc='Edit AI prompt'})
+  vim.keymap.set('x',p.kind=='File' and keymaps.prefix..'L' or 'L',ui.safe(function() dispatch('l',true) end),
     {buffer=p.buf,nowait=true,desc='Selection history'})
-  return keys({'Trace',{'H','File history','h'},{'L','Line history','l'}})
+  return keys({'Trace',{'F','File history','h'},{'L','Line history','l'}})
 end
 
 local function open_item(item,p)
@@ -228,7 +220,7 @@ end
 
 history=function(r,ctx,path,range)
   local id=ctx.id
-  local label=range and 'Evolution' or (path and 'File History' or 'History')
+  local label=range and 'Evolution' or (path and 'File History' or 'Commit List')
   local title=label..'  '..(path or r.ref)..'  '..short(id)
   if range then title=title..'  L'..range end
   local p=list_page(r,label,title,open_item,function(page)
@@ -246,6 +238,7 @@ history=function(r,ctx,path,range)
     return {browse,file_keys()}
   end,peek(r,false))
   p.id,p.path,p.range,p.commits=id,path,range,true
+  r.home=r.home or p
   fetch(p,200)
 end
 
@@ -300,6 +293,7 @@ local function load_patch(p,parent,anchor)
   ui.lines(p.buf,{'  正在读取…'})
   p.job=detail.load(p.repo.root,p.id,parent,p.focus,function(model,err)
     p.job=nil
+    if not api.nvim_buf_is_valid(p.buf) then return end
     if err then return ui.lines(p.buf,split(err)) end
     if p.focus then p.narrow=model end
     display(p,model,anchor)
@@ -319,6 +313,7 @@ local function toggle(p)
   if p.full then return expand() end
   p.job=detail.load(p.repo.root,p.id,p.parent,nil,function(model,err)
     p.job=nil
+    if not api.nvim_buf_is_valid(p.buf) then return end
     if err then return ui.notify(err) end
     p.full=model
     if ui.visible(p) then api.nvim_win_call(p.win,expand) end
@@ -342,7 +337,7 @@ commit=function(r,id,list,index,anchor)
     if p.model then help.info(detail.info(p.model)) end
   end},{'P','Choose parent',parents}})
   if focus then
-    diff[#diff+1]={'<Tab>','Toggle full diff',ui.safe(function() toggle(p) end)}
+    diff[#diff+1]={'D','Toggle full diff',ui.safe(function() toggle(p) end)}
   end
   add_maps(p,{diff,reading_keys(),trace_keys(p),file_keys()})
   if cached and cached.focus==focus and cached.id==id and not cached.truncated then
@@ -427,16 +422,19 @@ files=function(r,id,changed,from)
   end
 end
 
-local function path_list(r)
+local function show_history(r)
   local rows={}
   for i,page in ipairs(r.stack) do
     local path=page.focus and ('  '..ui.clean(page.focus.path)) or ''
-    rows[#rows+1]={text=('%02d  %s%s'):format(i,page.title,path),index=i}
+    local line=page.kind=='File' and (ui.visible(page) and ui.row(page) or page.view and page.view.lnum)
+    local title=page.kind=='Commit' and 'Commit  '..page.title or page.title
+    local marker=i==r.index and '▶' or ' '
+    rows[i]={text=('%s %02d  %s%s%s%s'):format(marker,i,page==r.home and 'Home · ' or '',
+      title,path,line and (':'..line) or ''),index=i}
   end
-  assert(#rows>0,'尚未进入阅读路径')
-  local p=list_page(r,'Path','Reading path',function(row) session.back(r,row.index) end)
+  local p=list_page(r,'History','History',function(row) session.go(r,row.index) end)
   fill(p,rows)
-  ui.cursor(p,#rows)
+  ui.cursor(p,r.index)
 end
 
 annotations=function(r,id)
@@ -471,7 +469,7 @@ annotations=function(r,id)
       end
     end}})}
   end)
-  p.empty='  No notes. Go back with b and add one with m.'
+  p.empty='  No notes. Use m to add a note while reading.'
   fill(p,notes.list(r,id))
 end
 
@@ -523,22 +521,25 @@ local function draft(r,ctx,selection)
 end
 
 local function jump(r,key)
-  if key=='b' then
-    if #r.stack==0 then return ui.notify('没有上一级') end
-    return session.back(r)
+  if key=='b' or key=='B' then
+    local idx=r.index+(key=='b' and -1 or 1)
+    if r.stack[idx] then return session.go(r,idx) end
+    return ui.notify(key=='b' and 'No earlier page' or 'No later page')
+  elseif key=='home' then return session.home(r)
+  elseif key=='q' then return session.go(r,r.history and r.index or 0)
   elseif key=='o' then
     for i,page in ipairs(r.stack) do
-      if page.kind=='Commit' then return session.back(r,i) end
+      if page.kind=='Commit' then return session.go(r,i) end
     end
-    return session.back(r,0)
+    return session.go(r,0)
   end
   local function source(p) return p.kind=='File' or p.kind=='Source' end
   local function target(p) return (key=='S' and source(p)) or (key=='c' and p.kind=='Commit') end
-  local last=r.stack[#r.stack]
+  local last=r.stack[r.index]
   local skip=key=='c' and last and source(last)
-  for i=#r.stack-1,1,-1 do
+  for i=r.index-1,1,-1 do
     if target(r.stack[i]) then
-      if not skip then return session.back(r,i) end
+      if not skip then return session.go(r,i) end
       skip=false
     end
   end
@@ -556,24 +557,23 @@ end
 
 dispatch=function(key,visual)
   if key=='j' then
-    local r,resumed=session.resume_path()
-    if not r then return ui.notify('No active reading path') end
-    if r.stack[#r.stack].kind=='Path' then
+    local r,resumed=session.resume_history()
+    if not r then return ui.notify('No active history') end
+    if r.history then
       if not resumed then session.back(r) end
       return
     end
-    return path_list(r)
+    return show_history(r)
   end
   local r=session.get()
   local p=session.current(r)
   if key=='v' then
-    local page,idx=session.find(r,function(x) return x.kind=='History' end)
-    if page then return session.back(r,idx) end
+    if r.home then return session.home(r) end
     return history(r,{id=r.tip})
   end
   if key=='M' then return annotations(r) end
   if key=='[' or key==']' then return step(r,p,key==']' and 1 or -1) end
-  if key:match('^[bSoc]$') then return jump(r,key) end
+  if key=='home' or key:match('^[bBSocq]$') then return jump(r,key) end
 
   local first,last=fn.line('.'),fn.line('.')
   if visual then
@@ -619,15 +619,7 @@ function M.setup(opts)
   git.worktree_dir=opts.worktree_dir
   agent.configure(opts)
   session.attach()
-  prefix=opts.prefix or '<leader>fv'
-  for key,desc in pairs(actions) do
-    vim.keymap.set('n',prefix..key,ui.safe(function() dispatch(key) end),
-      {silent=true,desc='Git · '..desc})
-    if key=='a' or key=='l' then
-      vim.keymap.set('x',prefix..key,ui.safe(function() dispatch(key,true) end),
-        {silent=true,desc='Git · '..desc})
-    end
-  end
+  keymaps.setup(opts.prefix or '<leader>fv',ui.safe(dispatch))
   api.nvim_create_user_command('GitReader',ui.safe(function(args) M.open(args.args) end),
     {nargs='?',desc='Browse history [branch / commit]',force=true})
   local tools={'Neotree','LeaderfFile'}

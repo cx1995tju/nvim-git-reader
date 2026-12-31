@@ -65,7 +65,9 @@ function M.bar(p)
   end
   local text=M.clean(p.title..'  '..detail):gsub('%%','%%%%')
   if p.preparing then text='正在准备 Worktree  '..p.preparing..' …' end
-  vim.wo[p.win].winbar='%#Title# Git Reader %*  '..text..' %=%#Special# gh Help %*'
+  local hint=p.kind=='File' and require('git-reader.keymaps').label()..'gh' or 'gh'
+  if p==p.repo.home then text='Home · '..text end
+  vim.wo[p.win].winbar='%#Title# Git Reader %*  '..text..' %=%#Special# '..hint:gsub('%%','%%%%')..' Help %*'
 end
 
 function M.style(p)
@@ -124,11 +126,10 @@ local function open_preview(p)
     M.hide_preview(p)
   end
   require('git-reader.help').bind(b,'Preview',{
-    {'Browse',{'<CR>','Open file at line',p.open_preview_line}},
-    {'Notes',{'m','Add note',p.note},{p.note_key,nil,p.note},
+    {'Browse',{'<CR>','Open file at line',p.open_preview_line},{'p','Close preview',close}},
+    {'Notes',{'m','Add note',p.note},
       {'M','Commit notes',p.show_notes},{'N','All notes',p.all_notes}},
-    {'Navigation',{'p',nil,close},{'b','Close preview',close},{'q',nil,close},
-      {'R','Reading path',p.reading_path}}})
+    p.navigation})
   -- A user can close the split or reuse it for an unrelated file.
   api.nvim_create_autocmd('BufWinLeave',{buffer=b,once=true,callback=function()
     if p.pbuf==b then
@@ -160,7 +161,7 @@ function M.preview(p)
   if not row then M.lines(b,{}); return end
   M.lines(b,{'  …'})
   if restore and restore.item==row and api.nvim_get_current_win()==p.win then
-    api.nvim_set_current_win(p.pwin)
+    if restore.focus~=false then api.nvim_set_current_win(p.pwin) end
   else
     restore=nil
   end
