@@ -45,7 +45,8 @@ git status --porcelain > "$t/after"
 cmp "$t/before" "$t/after"
 test "$(git branch --show-current)" = main
 awk 'BEGIN { for(i=1;i<=45;i++) print "line " i }' > 'b file.txt'
-git add 'b file.txt'
+printf '* Historical heading\n** Details\nRead me\n' > 'note.org'
+git add 'b file.txt' note.org
 git commit -qm 'focus base'
 git mv 'b file.txt' '目标 file.txt'
 git commit -qm 'rename again'

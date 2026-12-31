@@ -4,6 +4,8 @@ local M = {}
 -- Group equivalent bindings on one row. Only include keys present on this page.
 local pairs_of_keys = {
   ['/'] = {'i', '/  i', '模糊查找 · Esc 保留结果'},
+  H = {'L', 'H  L', '文件历史 / 行演进'},
+  s = {'f', 's  f', 'Worktree / 查找文件'},
   J = {'K', 'J  K', '下一条 / 上一条提交'},
   f = {'d', 'f  d', '全部文件 / 变更文件'},
   m = {'a', 'm  a', '添加批注 / AI 草稿'},
@@ -21,7 +23,7 @@ local function labels(groups)
       local key,text=unpack(group[i])
       if text and not skip[key] then
         local pair=pairs_of_keys[key]
-        if pair and included[pair[1]] then
+        if pair and included[pair[1]] and (key~='s' or included.H) then
           skip[pair[1]]=true
           key,text=pair[2],pair[3]
         end

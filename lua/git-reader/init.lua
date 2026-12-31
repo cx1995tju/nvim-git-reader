@@ -8,7 +8,7 @@ local agent=require('git-reader.agent')
 local help=require('git-reader.help')
 local M={}
 local prefix='<leader>fv'
-local history,commit,preview,files,step,dispatch,forward
+local history,commit,preview,files,step,dispatch,forward,annotations
 
 local function split(s)
   return vim.split(s:gsub('\n$',''),'\n',{plain=true})
@@ -34,10 +34,20 @@ end
 local function add_maps(p,groups)
   local function action(key) return ui.safe(function() dispatch(key) end) end
   if p.kind~='Path' and p.kind~='Draft' then
-    groups[#groups+1]={'研究',{'m','添加批注',action('m')},{'a','生成 AI 提问草稿',action('a')}}
+    local research={'研究',{'m','添加批注',action('m')},{'a','生成 AI 提问草稿',action('a')}}
+    if p.peek or p.kind=='Commit' or p.kind=='File' then
+      p.show_notes=ui.safe(function()
+        local r=session.get()
+        local item=ui.item(p)
+        if p.results and not item then return ui.notify('没有选中条目') end
+        annotations(r,item and item.id or p.id)
+      end)
+      research[#research+1]={'M','查看当前提交的批注',p.show_notes}
+    end
+    groups[#groups+1]=research
   end
   groups[#groups+1]={'导航',{'b','返回上一级',action('b')},{'q','关闭当前视图',action('b')},
-    {prefix..'j','查看阅读路径'}}
+    p.kind=='File' and {'p','阅读路径',action('j')} or {prefix..'j','查看阅读路径'}}
   help.bind(p.buf,p.kind,groups)
 end
 
@@ -47,6 +57,7 @@ local function annotate(r,ctx)
   elseif ctx.patch_line then target=target..'  Diff L'..ctx.patch_line end
   ui.note(target,function(body)
     notes.add(r,ctx,body)
+    notes.refresh(r.stack[#r.stack])
     vim.notify('批注已保存 · '..target)
   end)
 end
@@ -234,6 +245,7 @@ local function display(p,model,anchor)
   p.detail=p.list and (p.index..'/'..#p.list.results) or ''
   ui.bar(p)
   ui.lines(p.buf,model.lines)
+  notes.refresh(p)
   vim.bo[p.buf].syntax='git'
   local row=anchor and anchor.offset
   if anchor and anchor.patch_line then row=model.offset+anchor.patch_line end
@@ -243,6 +255,7 @@ end
 local function load_patch(p,parent,anchor)
   if p.job then p.job:kill() end
   p.full,p.narrow,p.model,p.files,p.locations=nil,nil,nil,nil,{}
+  notes.clear(p.buf)
   ui.lines(p.buf,{'  正在读取…'})
   p.job=detail.load(p.repo.root,p.id,parent,p.focus,function(model,err)
     p.job=nil
@@ -319,18 +332,31 @@ preview=function(r,ctx)
   local p=session.push(r,{kind='File',id=ctx.id,path=ctx.path,
     title='File  '..short(ctx.id)..'  ·  只读预览  '..ctx.path})
   ui.lines(p.buf,{'  正在读取…'})
-  add_maps(p,{keys({'文件 · 只读',{prefix..'s','切到 Worktree · 同一位置','s'},
-    {prefix..'f','搜索此版本全部文件','f'},
-    {prefix..'h','当前文件的提交历史','h'},
-    {prefix..'l','此行演进 · F 向后追踪','l'}}),
-    {'命令',{':GitReaderSource','可加 Neotree 或 LeaderfFile'}}})
+  add_maps(p,{keys({'文件 · 只读',{'s','进入 Worktree'},{'f','查找版本文件'},
+    {'H','文件历史','h'},{'L','行演进','l'},
+    {prefix..'s',nil,'s'},{prefix..'f',nil,'f'},{prefix..'h',nil,'h'},{prefix..'l',nil,'l'}})})
+  vim.keymap.set('x','L',ui.safe(function() dispatch('l',true) end),
+    {buffer=p.buf,nowait=true,desc='选区演进'})
   run(p,{'cat-file','blob',ctx.id..':'..ctx.path},function(data)
     if data:find('\0',1,true) then
       ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})
       return
     end
     ui.lines(p.buf,split(data))
-    vim.bo[p.buf].syntax=vim.filetype.match({filename=ctx.path}) or ''
+    notes.refresh(p)
+    -- Give ftplugins the historical basename and populated buffer. Avoid
+    -- BufRead/modelines and never reuse the working tree buffer.
+    api.nvim_buf_call(p.buf,function()
+      -- Some plugins resolve URI names as local paths. No file is created.
+      local base=fn.resolve(fn.tempname())..'/git-reader/'..short(ctx.id)
+      api.nvim_buf_set_name(p.buf,base..'/'..ctx.path)
+      local ft,detect=vim.filetype.match({filename=ctx.path,buf=p.buf})
+      if ft then
+        if detect then detect(p.buf) end
+        vim.bo[p.buf].filetype=ft
+      end
+      vim.bo[p.buf].modifiable=false
+    end)
     ui.cursor(p,ctx.line or 1)
     if ui.visible(p) then api.nvim_win_call(p.win,function() vim.cmd('normal! zz') end) end
   end)
@@ -373,8 +399,9 @@ local function path_list(r)
   ui.cursor(p,#rows)
 end
 
-local function annotations(r)
-  local p=list_page(r,'Notes','批注',function(row)
+annotations=function(r,id)
+  local title=id and ('批注  '..short(id)) or '批注  ·  全仓库'
+  local p=list_page(r,'Notes',title,function(row)
     local ctx=row.anchor
     if ctx.commit then commit(r,ctx.commit,nil,nil,ctx)
     elseif ctx.path then preview(r,ctx)
@@ -382,11 +409,16 @@ local function annotations(r)
   end,function(page)
     return {keys({'批注',{'e','打开 Markdown 批注',function()
       local item=ui.item(page)
-      if item then vim.cmd('tabedit '..fn.fnameescape(item.file)) end
+      if not item then return end
+      api.nvim_create_autocmd('BufEnter',{buffer=page.buf,once=true,callback=function()
+        page.repo.notes=nil
+        fill(page,notes.list(page.repo,id))
+      end})
+      vim.cmd('tabedit '..fn.fnameescape(item.file))
     end}})}
   end)
-  p.empty='  暂无批注，使用 <leader>fvm 添加'
-  fill(p,notes.list(r))
+  p.empty='  暂无批注，按 b 返回后用 m 添加'
+  fill(p,notes.list(r,id))
 end
 
 local function draft(r,ctx,selection)

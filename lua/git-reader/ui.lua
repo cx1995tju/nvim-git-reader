@@ -1,5 +1,6 @@
 local api, fn = vim.api, vim.fn
 local M = {}
+local notes = require('git-reader.notes')
 local ns = api.nvim_create_namespace('GitReader')
 local counter = 0
 
@@ -63,11 +64,13 @@ end
 
 function M.style(p)
   local w=vim.wo[p.win]
-  w.wrap=false
+  if p.kind~='File' or not p.view then
+    w.wrap=false
+    w.foldenable=p.kind=='File'
+  end
   w.number=p.kind=='File'
   w.relativenumber=false
   w.cursorline=true
-  w.foldenable=false
   w.signcolumn='no'
   w.list=false
   w.spell=false
@@ -119,6 +122,7 @@ local function open_preview(p)
     {'Ctrl-W h','返回列表，保留预览'},
     {'<CR>','打开左侧选中项',function() back(); p.choose() end},
     {'m','批注当前行或提交',p.note},{p.note_key,nil,p.note},
+    {'M','查看当前提交的批注',p.show_notes},
     {'p',nil,close},{'q','关闭预览',close}}})
   -- A user can close the split or reuse it for an unrelated file.
   api.nvim_create_autocmd('BufWinLeave',{buffer=b,once=true,callback=function()
@@ -141,6 +145,7 @@ function M.preview(p)
   end
   cancel_preview(p)
   local b,tick=p.pbuf,p.tick
+  notes.clear(b)
   p.preview_item=row
   if not row then M.lines(b,{}); return end
   M.lines(b,{'  …'})
@@ -151,6 +156,7 @@ function M.preview(p)
       p.preview_job=nil
       p.preview_ready,p.preview_model=ready,model
       M.lines(b,lines)
+      notes.preview(p)
       vim.bo[b].syntax=syntax or ''
       api.nvim_win_set_cursor(p.pwin,{model and model.row or 1,0})
     end)
@@ -211,6 +217,7 @@ function M.filter(p,query,keep)
   M.lines(p.buf,lines)
   api.nvim_buf_clear_namespace(p.buf,ns,0,-1)
   if p.commits then
+    notes.refresh(p)
     for i=0,math.min(#p.results,500)-1 do
       api.nvim_buf_add_highlight(p.buf,ns,'Identifier',i,0,10)
       api.nvim_buf_add_highlight(p.buf,ns,'Comment',i,12,22)

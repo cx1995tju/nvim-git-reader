@@ -9,7 +9,7 @@
 1. 在仓库内按 `<leader>fvv`，输入 `/fix`，按 `Esc` 保留筛选。
 2. `Enter` 读 diff，再在改动行按 `Enter` 读对应文件。删除行进入 parent，新增行进入当前提交。
 3. `b` 回原 hunk，`J/K` 继续读筛选结果。任一专用页面按 `gh` 看当前快捷键。
-4. 需要真实路径和插件时按 `<leader>fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Git blame。按 `<leader>fvb` 回原位置。
+4. 历史文件按原文件名设置 `filetype`，支持依赖 FileType 的插件。需要真实路径时按 `s` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Git blame。按 `<leader>fvb` 回原位置。
 
 首次进入完整源码时才需检出文件。用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 可以等切换完成后自动打开对应工具。切换保留文件和光标位置。同一版本的其他文件直接在这个 Tab 中打开，无需再次切换。
 
@@ -25,9 +25,17 @@
 
 列表与 Preview 使用原生左右分屏。按 `Ctrl-W l` 进入右侧滚动，`Ctrl-W h` 返回列表。`p` 开关预览，右侧 `Enter` 打开选中项。宽度至少 100 列时自动显示预览，55–99 列时可手动开启。
 
+### 只读 File
+
+在 diff 行按 `Enter` 后，用 `H` 查文件历史，`L` 查当前行或选区的演进，`f` 搜索同版本文件，`p` 看阅读路径，`s` 进入 Worktree，`b` 返回。保留原前缀快捷键和 `hjkl` 移动。文件名是唯一的虚拟路径，不会写出历史文件。跨文件链接、索引等需要磁盘文件的功能请在 Worktree 使用。
+
 详见 [Keymaps](doc/git-reader.txt) 或 `:help git-reader`。用 `:GitReader branch` 指定起点。
 
-在 Commit、右侧 Preview 的 diff 行或只读文件中按 `m`，输入批注，`Enter` 保存，`Esc` 取消。提交列表与 Preview 摘要上的批注针对整个提交。完整源码窗口用 `<leader>fvm`。按 `<leader>fvM` 查找批注，`Enter` 跳回原位置。
+### 批注
+
+- `m` 写批注，`Enter` 保存，`Esc` 取消。History 行尾显示数量，能定位的 diff 或文件行显示最新摘要。同一行多条批注合并计数，复制代码时不包含这些标记。
+- `M` 查当前提交，`<leader>fvM` 查全仓库。按 `/` 筛选，`Enter` 回到原位置，`e` 编辑原始 Markdown，保留首行定位信息。
+- 每次阅读会话首次使用时建立内存索引。本次新增的批注立即可见。其他进程修改后，在 History 按 `<leader>fvM` 重新读取。
 
 ## Setup
 

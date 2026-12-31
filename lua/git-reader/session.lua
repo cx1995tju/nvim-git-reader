@@ -108,6 +108,7 @@ function M.back(r,idx)
   local old=stack[#stack]
   if old then ui.hide_preview(old) end
   show(r,p)
+  require('git-reader.notes').refresh(p)
   -- Do not let a hidden reader tab continue showing a discarded page.
   if p.kind=='Origin' or p.kind=='Source' then
     hide_reader(r)
@@ -129,7 +130,11 @@ end
 
 function M.position(model,row)
   local at=model.locations[row] or (model.focus and model.locations[model.row]) or {}
-  return {id=at.id or model.id,path=at.path,line=at.line,commit=model.id,offset=row,
+  local patch_line
+  if not model.focus and model.offset and row>model.offset and model.parent==model.parents[1] then
+    patch_line=row-model.offset
+  end
+  return {id=at.id or model.id,path=at.path,line=at.line,commit=model.id,offset=row,patch_line=patch_line,
     parent=model.parent,focus=model.focus,model=model.focus and model}
 end
 

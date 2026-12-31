@@ -19,14 +19,16 @@ Quickstart                               *git-reader-quickstart* *gr-start*
   Tab         在详情页展开完整提交并定位到原改动，再按一次回原位置。
   J / K       继续按筛选结果聚焦下一条 / 上一条。d 列出全部变更文件。
 
-查同一版本的其他文件 ~
-  快速预览    Space fvf 搜索该版本，Enter 读文件，b 逐级返回。
-  完整源码    Space fvs 进入 Worktree。等顶部显示 Source 和提交号，
-              再用 Neo-tree 或 LeaderF。Space fvb 回到原阅读位置。
+从 diff 按 Enter 进入只读 File ~
+  H / L       文件历史 / 当前行或选区的演进。保留 hjkl 移动。
+  f / p       查同版本文件 / 查看阅读路径。b 逐级返回。
+  s           进入 Worktree。等顶部显示 Source 和提交号后用 Neo-tree
+              或 LeaderF。Space fvb 回到原阅读位置。
+  历史文件触发 FileType，使用虚拟路径。需要真实路径时按 s。
 
 继续追踪 ~
   Space fvj   查看阅读路径，Enter 跳回任意一层。
-  m           在 diff 行写批注，Enter 保存。Space fvM 查找并回跳。
+  m / M       写批注 / 查当前提交批注。History 中 Space fvM 查全仓库。
   Space fva   编辑 AI 草稿。Y 复制，C 启动默认的 Codex CLI 并发送。
 
   详情见 |gr-browse|、|gr-path|、|gr-evidence|、|gr-storage|。
@@ -49,7 +51,9 @@ Quickstart                               *git-reader-quickstart* *gr-start*
   Ctrl-W l/h    移到预览 / 返回列表，两个窗口可独立滚动
   Enter / q     在预览窗口打开选中项 / 关闭预览
   m             给当前行添加批注，Enter 保存，Esc 取消
-                聚焦视图保留文件或 hunk。普通 History 列表批注整个提交。
+                History 显示批注数。可定位的行显示最新摘要和多条计数。
+  M             查看当前提交的批注。/ 筛选，Enter 回跳，e 编辑 Markdown。
+                在 History 按 <leader>fvM 重新读取全仓库批注。
   L / G         加载更多历史 / 输入 SHA 或 ref 直接打开
   d / f         变更文件 / 该版本全部文件
   Tab           文件或行历史的详情页切换聚焦范围和完整提交
