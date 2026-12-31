@@ -3,7 +3,7 @@
 Quickstart                               *git-reader-quickstart* *gr-start*
 
   Open a file in a Git repository. These examples use Space as <leader>.
-  Use gh on a reader page or Space fvgh in a read-only File. Press ?
+  Use gh on a reader page or Space fvgh in File or a worktree. Press ?
   in the shortcut window for this guide. Close the guide with :helpclose.
 
 Choose a starting point ~
@@ -88,6 +88,7 @@ Navigation                                                         *gr-path*
   Back / Forward     gb / gB          Space fvgb / Space fvgB
   History / Home     H / gH           Space fvH / Space fvgH
   Worktrees          W                Space fvW
+  Close current tab                   Space fvx (worktree only)
   Quit reader        q                Space fvq
 
   Home is the first list you opened, including a file or line query.
@@ -95,6 +96,13 @@ Navigation                                                         *gr-path*
   Press Enter to jump to any visit or H or q to close History.
   Going Home and jumping through History preserve forward visits.
   Opening new content after going back replaces the forward visits.
+
+  Back keeps the worktree tab open. Space fvx closes just that tab and
+  returns to the previous page. Use History to reopen the same file.
+  Quit returns to the original editor and closes the worktree tabs created
+  by this session. Unsaved edits or a terminal inside any of those tabs
+  block quitting before any tab closes. Borrowed tabs, separate agent
+  terminals and disk caches stay intact.
 
   In a worktree use Space fvf for file history and Space fvl for line
   history. Space fvS, Space fvc and Space fvo return to the previous
@@ -137,8 +145,8 @@ Files and worktrees                                             *gr-storage*
 
   File reads Git objects into a virtual buffer with filetype detection.
   Use Space fvs for real paths, cross-file links and indexes. Wait
-  for Source and the commit ID before using Neo-tree or LeaderF. Use
-  Space fvgb to return.
+  for Worktree and the commit ID before using Neo-tree or LeaderF. The
+  header shows the commit date, active tab count and a shortened path.
 
   W lists this repository's worktrees, including those from past sessions.
   Use Space fvW in File or a worktree. Use :GitReaderWorktrees elsewhere.

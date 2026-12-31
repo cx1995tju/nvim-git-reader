@@ -5,6 +5,7 @@ local dispatch
 local actions={
   h={'v','Commit history'}, f={'h','File history'}, l={'l','Line history'},
   b={'blame','Toggle blame'}, H={'j','History'}, a={'a','AI prompt'}, gb={'b','Back'}, gB={'B','Forward'},
+  x={'x','Close worktree tab'}, gh={'gh','Help'},
   W={'W','Worktrees'}, gH={'home','Home'}, q={'q','Quit reader'}, s={'s','Open worktree'},
   S={'S','Previous source'}, c={'c','Previous commit'}, o={'o','First commit view'},
 }
@@ -16,9 +17,24 @@ function M.label()
   end))
 end
 
+local function worktree_help()
+  local function group(title,keys)
+    local entries={title}
+    for key in keys:gmatch('%S+') do
+      entries[#entries+1]={key,actions[key][2],true}
+    end
+    return entries
+  end
+  require('git-reader.help').shortcuts('Worktree',{
+    group('Research','h f l b a'),
+    group('Navigation','gb gB H gH S c o'),
+    group('Worktrees','W x q'),
+  })
+end
+
 local function bind(buf,mode,key)
   local action,desc=unpack(actions[key])
-  local callback=function() dispatch(action,mode=='x') end
+  local callback=key=='gh' and worktree_help or function() dispatch(action,mode=='x') end
   vim.keymap.set(mode,M.prefix..key,callback,{buffer=buf,silent=true,desc='Git · '..desc})
   return callback
 end
@@ -30,7 +46,7 @@ function M.refresh()
   local buf=api.nvim_get_current_buf()
   local source=vim.t.git_reader_commit and vim.bo.buftype==''
   local keys=vim.bo.buftype=='' and 'h l f b' or ''
-  if source then keys=keys..' a gb gB H gH W q S c o' end
+  if source then keys=keys..' a gb gB H gH W x q S c o gh' end
   local old=installed[buf]
   if old and old.keys==keys and old.prefix==M.prefix then return end
   for _,map in ipairs(old and old.maps or {}) do

@@ -158,6 +158,11 @@ end
 function M.go(r,idx)
   local target=idx==0 and r.origin or r.stack[idx]
   if not target or (idx==r.index and not r.history) then return end
+  local close_owned
+  if idx==0 then
+    assert(api.nvim_tabpage_is_valid(r.origin.tab),'Original editing tab is closed')
+    close_owned=trees.prepare_exit(r)
+  end
   if target.kind=='Source' and not api.nvim_tabpage_is_valid(target.tab) then
     return M.source(r,{id=target.id,path=target.path},nil,idx)
   end
@@ -169,19 +174,13 @@ function M.go(r,idx)
   require('git-reader.notes').refresh(target)
   if target.kind=='Origin' or target.kind=='Source' then hide_reader(r) end
   if overlay then retire(overlay) end
-  if idx==0 then
+  if close_owned then
+    close_owned()
     for i=#r.stack,1,-1 do retire(table.remove(r.stack)) end
     for t,state in pairs(sessions) do
       if state==r then
-        sessions[t]=nil
-        if api.nvim_tabpage_is_valid(t) and vim.t[t].git_reader_commit then
-          vim.t[t].git_reader_commit=nil
-          for _,w in ipairs(api.nvim_tabpage_list_wins(t)) do
-            if vim.wo[w].winbar:find('^%%#Title# Source ') then
-              vim.wo[w].winbar=vim.wo[w].winbar:gsub(' %%=.*$','')
-            end
-          end
-        end
+        local borrowed=trees.for_tab(t)
+        sessions[t]=borrowed and borrowed.owner
       end
     end
   end
@@ -193,7 +192,27 @@ function M.close_menu(r)
   while idx>0 and r.stack[idx].kind=='Source' and not api.nvim_tabpage_is_valid(r.stack[idx].tab) do
     idx=idx-1
   end
+  -- A session started from :GitReaderSource can start with a worktree.
+  -- If it was closed, keep any later visits reachable instead of quitting.
+  if idx==0 then
+    for i,p in ipairs(r.stack) do
+      if p.kind~='Source' or api.nvim_tabpage_is_valid(p.tab) then return M.go(r,i) end
+    end
+  end
   return M.go(r,idx)
+end
+
+-- A native tab switch may select a checkout whose visit is no longer
+-- the current one (or was dropped from the forward history).
+function M.source_exit(quit)
+  local r,item=sessions[tab()],trees.for_tab(tab())
+  assert(r and item,'No active worktree')
+  if quit then return M.go(r,0) end
+  local current=M.current(r)
+  if current then save(r) end
+  trees.release(r,item.id,false)
+  if not current then return show(r,active(r)) end
+  return M.close_menu(r)
 end
 
 function M.back(r)
@@ -255,6 +274,38 @@ function M.context(r,p)
   return {id=id,path=file:sub(#base+2),line=row}
 end
 
+function M.load_date(r,id,refresh)
+  if r.dates[id] then return end
+  git.job(r.root,{'show','-s','--no-show-signature','--format=%cs',id,'--'},function(out,err)
+    if err then return end
+    r.dates[id]=vim.trim(out)
+    refresh()
+  end)
+end
+
+-- A worktree tab may contain several file windows and a plugin sidebar.
+-- Repaint from cached metadata only, never run Git on a buffer switch.
+local function worktree_bars(t)
+  local item=trees.for_tab(t)
+  if not item then return end
+  local prefix=item.root..'/'
+  local used,limit=trees.count()
+  for _,w in ipairs(api.nvim_tabpage_list_wins(t)) do
+    local buf=api.nvim_win_get_buf(w)
+    local name=api.nvim_buf_get_name(buf)
+    local path=name=='' and '.' or (vim.startswith(name,prefix) and name:sub(#prefix+1))
+    local previous=vim.w[w].git_reader_bar
+    if path and vim.bo[buf].buftype=='' and api.nvim_win_get_config(w).relative=='' then
+      local bar=ui.file_bar({win=w,repo=item.owner,id=item.id,path=path},used,limit)
+      if vim.wo[w].winbar~=bar then vim.wo[w].winbar=bar end
+      vim.w[w].git_reader_bar=bar
+    elseif previous and vim.wo[w].winbar==previous then
+      vim.wo[w].winbar=''
+      vim.w[w].git_reader_bar=nil
+    end
+  end
+end
+
 -- Worktrees are immutable by convention, never reset or automatically deleted.
 function M.source(r,ctx,after,restore)
   local current=M.current(r)
@@ -305,7 +356,7 @@ function M.source(r,ctx,after,restore)
       end
     else
       vim.cmd('keepjumps tabnew')
-      trees.attach(r,ctx.id,tab())
+      trees.attach(r,ctx.id,tab(),root)
     end
     sessions[tab()]=r
     vim.cmd('tcd '..fn.fnameescape(root))
@@ -324,7 +375,8 @@ function M.source(r,ctx,after,restore)
     page.title='Worktree  '..ctx.id:sub(1,10)
     vim.t.git_reader_commit=ctx.id
     keymaps.refresh()
-    vim.wo.winbar='%#Title# Source '..ctx.id:sub(1,10)..' %* %f %=%#Special# '..keymaps.label():gsub('%%','%%%%')..'gb Back %*'
+    worktree_bars(page.tab)
+    M.load_date(r,ctx.id,function() worktree_bars(page.tab) end)
     r.history=nil
     hide_reader(r)
     if overlay then retire(overlay) end
@@ -350,8 +402,14 @@ function M.attach()
     local p=r and active(r)
     if p and p.kind=='File' then ui.bar(p) end
   end})
+  api.nvim_create_autocmd({'TabEnter','BufWinEnter','BufEnter','WinResized','VimResized'},{
+    group=group,callback=function()
+      if vim.t.git_reader_commit then worktree_bars(tab()) end
+    end,
+  })
   api.nvim_create_autocmd('TabClosed',{group=group,callback=function()
     vim.schedule(function()
+      trees.count()
       for t in pairs(sessions) do
         if not api.nvim_tabpage_is_valid(t) then sessions[t]=nil end
       end

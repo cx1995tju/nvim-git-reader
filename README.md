@@ -27,7 +27,7 @@
 | 管理 Worktree | `W` | `Space fvW` |
 | 退出阅读 | `q` | `Space fvq` |
 
-History、Worktrees 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查，只读 File 按 `Space fvgh`。在速查中按 `?` 打开 [Quickstart](doc/git-reader.txt)，也可执行 `:help git-reader-quickstart`。浏览记录独立于 Vim jumplist。
+History、Worktrees 和帮助里的 `q` 只关闭当前界面。专用页面按 `gh` 速查，只读 File 和 Worktree 按 `Space fvgh`。在速查中按 `?` 打开 [Quickstart](doc/git-reader.txt)，也可执行 `:help git-reader-quickstart`。浏览记录独立于 Vim jumplist。
 
 列表和 Preview 使用原生左右分屏，`p` 开关预览。宽度至少 100 列时自动显示预览，55–99 列时可手动开启。用 `:GitReader branch` 指定起点。
 
@@ -35,7 +35,13 @@ History、Worktrees 和帮助里的 `q` 只关闭当前界面。专用页面按 
 
 只读 File 按原文件名设置 `filetype`，使用虚拟路径。所有 Git Reader 操作都加 `Space fv` 前缀，包括 `d` 查本次变更、`f` 查版本全部文件、`m` 批注和 `a` 编辑 AI 草稿。
 
-需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索或 Neo-tree。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
+需要真实路径时按 `Space fvs` 或执行 `:GitReaderSource`。等顶部显示 `Worktree <SHA>` 再用文件搜索或 Neo-tree。也可以用 `:GitReaderSource Neotree` 或 `:GitReaderSource LeaderfFile` 自动打开工具。Worktree 接替只读 File 的浏览位置，保留文件和光标。
+
+Worktree 顶栏显示短 SHA、提交日期、Active 用量和相对路径。长路径自动折叠。
+
+- `Space fvgb` 返回上一页，保持 Tab 打开。
+- `Space fvx` 关闭当前 Worktree Tab 并返回，历史位置和缓存保留。
+- `Space fvq` 或专用阅读页面的 `q` 退出本次阅读，回到原编辑窗口。退出前检查本次新建的全部 Worktree Tab。若有未保存的修改或 Tab 内嵌终端，先处理再退出。退出时保留复用的其他会话 Tab、独立的 Codex 终端和全部磁盘缓存。
 
 ### 管理 Worktree
 

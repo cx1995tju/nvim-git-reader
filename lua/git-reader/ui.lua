@@ -78,15 +78,18 @@ local function file_path(path,space)
   return '…'..tail
 end
 
-local function file_bar(p)
+function M.file_bar(p,used,limit)
   local width=api.nvim_win_get_width(p.win)
   local rev=p.id:sub(1,10)..'  '..(p.repo.dates[p.id] or '…')
   local brand=' Git Reader   '
-  local label='File  '..rev..'  ·  Read-only  '
+  local kind=used and 'Worktree' or 'File'
+  local slots=used and (used..'/'..limit)
+  local status=used and ('Active '..slots) or 'Read-only'
+  local label=kind..'  '..rev..'  ·  '..status..'  '
   local hint=' '..require('git-reader.keymaps').label()..'gh Help '
   if width<90 then
     brand=' '
-    label='File  '..rev..'  ·  RO  '
+    label=kind..'  '..rev..'  ·  '..(slots or 'RO')..'  '
   end
   if width<68 then hint='' end
   if width<48 then label=rev..'  ' end
@@ -99,7 +102,7 @@ end
 function M.bar(p)
   if not M.visible(p) then return end
   if p.kind=='File' and not p.preparing then
-    vim.wo[p.win].winbar=file_bar(p)
+    vim.wo[p.win].winbar=M.file_bar(p)
     return
   end
   local detail=p.detail or ''

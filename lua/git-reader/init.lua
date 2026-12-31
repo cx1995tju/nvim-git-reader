@@ -381,13 +381,7 @@ preview=function(r,ctx)
   add_maps(p,{trace_keys(p),file_keys()})
   -- A deleted line opens its parent, which may not be in the loaded list.
   -- Read that revision's committer date without delaying the blob request.
-  if not r.dates[p.id] then
-    git.job(r.root,{'show','-s','--no-show-signature','--format=%cs',p.id,'--'},function(out,err)
-      if err then return end
-      r.dates[p.id]=vim.trim(out)
-      ui.bar(p)
-    end)
-  end
+  session.load_date(r,p.id,function() ui.bar(p) end)
   run(p,{'cat-file','blob',ctx.id..':'..ctx.path},function(data)
     if data:find('\0',1,true) then
       ui.lines(p.buf,{'  二进制文件 · '..#data..' bytes'})
@@ -649,6 +643,9 @@ local function open_blame(group,row,mode)
 end
 
 dispatch=function(key,visual)
+  if vim.t.git_reader_commit and (key=='x' or key=='q') then
+    return session.source_exit(key=='q')
+  end
   if key=='blame' then
     local p=vim.b.git_reader=='File' and session.current(session.get()) or nil
     return blame.toggle(p,open_blame)

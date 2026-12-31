@@ -86,6 +86,15 @@ function M.info(lines)
   popup('Commit info',lines,{{'Title',0,0,-1}},'i')
 end
 
+function M.shortcuts(title,groups,p)
+  local lines,marks=labels(groups,p)
+  if title=='File' or title=='Worktree' then
+    table.insert(lines,1,'  Prefix  '..keymaps.label())
+    for _,mark in ipairs(marks) do mark[2]=mark[2]+1 end
+  end
+  popup(title,lines,marks,'gh')
+end
+
 function M.bind(buf,title,groups,p)
   local prefix=title=='File' and keymaps.prefix or ''
   for _,group in ipairs(groups) do
@@ -97,12 +106,7 @@ function M.bind(buf,title,groups,p)
     end
   end
   vim.keymap.set('n',prefix..'gh',function()
-    local lines,marks=labels(groups,p)
-    if title=='File' then
-      table.insert(lines,1,'  Prefix  '..keymaps.label())
-      for _,mark in ipairs(marks) do mark[2]=mark[2]+1 end
-    end
-    popup(title,lines,marks,'gh')
+    M.shortcuts(title,groups,p)
   end,{buffer=buf,nowait=true,desc='Git Reader · Help'})
 end
 return M

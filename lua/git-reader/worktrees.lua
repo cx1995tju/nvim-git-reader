@@ -21,13 +21,29 @@ end
 local function token(r,id) return r.key..'/'..id end
 local function real(path) return uv.fs_realpath(path) or vim.fs.normalize(path) end
 
+-- Ownership lasts for the lifetime of the tab, even if the user forks
+-- the history or another reader session temporarily visits this checkout.
 function M.tab(r,id)
-  local t=active[token(r,id)]
-  if t and api.nvim_tabpage_is_valid(t) then return t end
+  local item=active[token(r,id)]
+  if item and api.nvim_tabpage_is_valid(item.tab) then return item.tab end
 end
 
-function M.attach(r,id,t)
-  active[token(r,id)]=t
+function M.attach(r,id,t,root)
+  active[token(r,id)]={id=id,tab=t,root=root,owner=r}
+end
+
+function M.for_tab(t)
+  for _,item in pairs(active) do
+    if item.tab==t and api.nvim_tabpage_is_valid(t) then return item end
+  end
+end
+
+function M.count()
+  local n=0
+  for key,item in pairs(active) do
+    if api.nvim_tabpage_is_valid(item.tab) then n=n+1 else active[key]=nil end
+  end
+  return n,max_active
 end
 
 -- Only consider linked worktrees in Git Reader's per-repo namespace.
@@ -40,10 +56,7 @@ function M.inventory(r)
   if type(dir)=='function' then dir=dir(primary or r.root) end
   local dest=(dir or default)..'/'..r.key
   local allowed={[real(dest)]=true,[real(default..'/'..r.key)]=true}
-  local inv={items={},by_id={},dir=dest,active=0}
-  for key,t in pairs(active) do
-    if api.nvim_tabpage_is_valid(t) then inv.active=inv.active+1 else active[key]=nil end
-  end
+  local inv={items={},by_id={},dir=dest,active=M.count()}
   for block in raw:gmatch('(.-)%z%z') do
     local path,head=block:match('^worktree ([^%z]+)%zHEAD (%x+)')
     if path and path~=primary and allowed[vim.fs.dirname(path)] and
@@ -109,7 +122,7 @@ end
 local function check_buffers(item,remove)
   local tab=item.tab
   for _,buf in ipairs(api.nvim_list_bufs()) do
-    if api.nvim_buf_is_loaded(buf) then
+    if api.nvim_buf_is_loaded(buf) and (remove or vim.bo[buf].modified) then
       local name=api.nvim_buf_get_name(buf)
       local inside=vim.startswith(name,item.root..'/') or
         (name~='' and vim.bo[buf].buftype=='' and vim.startswith(real(name),item.root..'/'))
@@ -134,6 +147,29 @@ local function check_buffers(item,remove)
   end
 end
 
+local function close_tab(r,item)
+  if not api.nvim_tabpage_is_valid(item.tab) then return end
+  check(item.tab~=r.origin.tab,'Cannot close the original editing tab')
+  vim.cmd('tabclose '..api.nvim_tabpage_get_number(item.tab))
+  check(not api.nvim_tabpage_is_valid(item.tab),'Worktree tab could not be closed')
+  active[token(r,item.id)]=nil
+end
+
+-- Check every tab before changing the current view or closing the first one.
+-- Closing tabs needs no Git operation and does not affect CLI checkouts.
+function M.prepare_exit(r)
+  local closing={}
+  for _,item in pairs(active) do
+    if item.owner==r and api.nvim_tabpage_is_valid(item.tab) then
+      check_buffers(item,false)
+      closing[#closing+1]=item
+    end
+  end
+  return function()
+    for _,item in ipairs(closing) do close_tab(r,item) end
+  end
+end
+
 function M.release(r,id,remove)
   check(not pending[token(r,id)],'Worktree is busy')
   local item=M.inventory(r).by_id[id]
@@ -147,12 +183,7 @@ function M.release(r,id,remove)
     check(status=='','Worktree has modified, untracked or ignored files')
   end
   check_buffers(item,remove)
-  if item.tab then
-    check(item.tab~=r.origin.tab,'Cannot close the original editing tab')
-    vim.cmd('tabclose '..api.nvim_tabpage_get_number(item.tab))
-    check(not api.nvim_tabpage_is_valid(item.tab),'Worktree tab could not be closed')
-    active[token(r,id)]=nil
-  end
+  if item.tab then close_tab(r,item) end
   if remove then
     -- Never delete a path recursively or override Git's own safety checks.
     git.read(r.root,{'worktree','remove',item.root})
