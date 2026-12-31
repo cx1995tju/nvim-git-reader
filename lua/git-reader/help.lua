@@ -13,15 +13,13 @@ end
 -- Each cell is one action. Derive it from the same definitions as the maps.
 local function labels(groups,p)
   local rows,keys,widths={},{0,0},{0,0}
-  local leader=vim.g.mapleader or string.char(92)
   for _,group in ipairs(groups) do
     local cells={}
     for i=2,#group do
       local key,text,cb=unpack(group[i])
-      -- Configurations can scope or remove the global prefix mappings.
-      local mapped=cb or vim.fn.maparg(key,'n')~=''
-      if text and mapped and visible(key,p) then
-        key=aliases[key] or key:gsub('<leader>',function() return leader==' ' and 'Space ' or leader end)
+      -- Only show the page's own actions. Prefix aliases stay in mini.clue.
+      if text and cb and visible(key,p) then
+        key=aliases[key] or key
         if key=='b' then key='b / q' end
         local col=#cells%2+1
         keys[col]=math.max(keys[col],vim.fn.strdisplaywidth(key))

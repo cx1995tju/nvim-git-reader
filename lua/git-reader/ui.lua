@@ -120,8 +120,9 @@ local function open_preview(p)
   end
   require('git-reader.help').bind(b,'Preview',{
     {'Browse',{'<CR>','Open selection',function() back(); p.choose() end}},
-    {'Notes',{'m','Add note',p.note},{p.note_key,nil,p.note},{'M','Commit notes',p.show_notes}},
-    {'Navigation',{'p',nil,close},{'q','Close preview',close}}})
+    {'Notes',{'m','Add note',p.note},{p.note_key,nil,p.note},
+      {'M','Commit notes',p.show_notes},{'N','All notes',p.all_notes}},
+    {'Navigation',{'p',nil,close},{'q','Close preview',close},{'R','Reading path',p.reading_path}}})
   -- A user can close the split or reuse it for an unrelated file.
   api.nvim_create_autocmd('BufWinLeave',{buffer=b,once=true,callback=function()
     if p.pbuf==b then

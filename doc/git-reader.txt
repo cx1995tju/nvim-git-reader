@@ -68,7 +68,8 @@ Navigation                                                         *gr-path*
 
   b or q     Go back one step.
   Space fvv  Return to History with the previous filter and selection.
-  Space fvj  Show the reading path. Press Enter to jump to a step.
+  R          Show the reading path from a list, Preview or Commit.
+             In File, use p. Press Enter to jump to a step.
 
   Default suffixes after <leader>fv are listed below. Local configuration
   may limit them by page. Use gh for page shortcuts. Worktree and Fugitive
@@ -85,7 +86,8 @@ Notes and AI                                                   *gr-evidence*
   m          Add a note. Enter saves, Esc cancels. History shows counts.
              Line summaries show the latest note without changing the text.
   M          Show notes for the selected commit.
-  Space fvM  In History, reload notes for the repository.
+  N          Reload all repository notes from history, a file list,
+             Preview or Commit.
 
 In Notes ~
   /          Filter notes by commit, path or text.

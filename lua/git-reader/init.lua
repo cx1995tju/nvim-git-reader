@@ -46,12 +46,17 @@ local function add_maps(p,groups)
     end
     research[#research+1]={'a','Edit AI prompt',action('a')}
     if p.show_notes and p.kind~='File' then
-      research[#research+1]={prefix..'M','All notes'}
+      p.all_notes=action('M')
+      research[#research+1]={'N','All notes',p.all_notes}
     end
     groups[#groups+1]=research
   end
-  groups[#groups+1]={'Navigation',{'b','Back',action('b')},{'q',nil,action('b')},
-    p.kind=='File' and {'p','Reading path',action('j')} or {prefix..'j','Reading path'}}
+  local nav={'Navigation',{'b','Back',action('b')},{'q',nil,action('b')}}
+  if p.kind~='Path' and p.kind~='Draft' then
+    p.reading_path=action('j')
+    nav[#nav+1]={p.kind=='File' and 'p' or 'R','Reading path',p.reading_path}
+  end
+  groups[#groups+1]=nav
   help.bind(p.buf,p.kind,groups,p)
 end
 
