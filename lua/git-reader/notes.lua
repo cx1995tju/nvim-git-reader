@@ -20,13 +20,27 @@ function M.add(repo,ctx,body)
   fn.mkdir(dir,'p',448)
   local name=os.date('%Y%m%d-%H%M%S')..'-'..string.format('%.0f',vim.uv.hrtime())..'.md'
   local anchor={id=ctx.id,path=ctx.path,line=ctx.line,commit=ctx.commit,offset=ctx.offset,
-    parent=ctx.parent,patch_line=ctx.patch_line,focus=ctx.focus}
+    parent=ctx.parent,patch_line=ctx.patch_line,focus=ctx.focus,layout=ctx.offset and 2 or nil}
   local lines={'<!-- git-reader '..vim.json.encode(anchor)..' -->',
     '# '..(ctx.commit or ctx.id):sub(1,10)..'  '..(ctx.path or (ctx.patch_line and 'Diff L'..ctx.patch_line) or 'Commit')
       ..(ctx.line and ':'..ctx.line or ''),'',body}
   assert(fn.writefile(lines,dir..'/'..name)==0,'无法保存批注')
   if repo.notes then remember(repo.notes,dir..'/'..name,anchor,lines[2]:sub(3),body,true) end
   return dir..'/'..name
+end
+
+-- Both the note marker and Enter from Notes must resolve to the same row.
+function M.row(model,a)
+  if type(a.patch_line)=='number' then return model.offset+a.patch_line end
+  local row=a.offset
+  if type(row)~='number' then return end
+  if a.layout or not a.commit then return row end
+  if row>=model.legacy_first_file then return model.first_file+row-model.legacy_first_file end
+  if row==2 then return 2 end
+  if row>=model.body_start and row-model.body_start+4<model.first_file-1 then
+    return row-model.body_start+4
+  end
+  return 1
 end
 
 -- One index per reading session. Explicitly opening all notes refreshes
@@ -127,7 +141,7 @@ local function decorate(repo,buf,id,model,path)
     elseif type(a.patch_line)=='number' and offset and not (model and model.focus) then
       place(offset+a.patch_line,item)
     elseif model and a.offset and vim.deep_equal(a.focus,model.focus) then
-      place(a.offset,item)
+      place(M.row(model,a),item)
     elseif model and type(a.path)=='string' and type(a.line)=='number' then
       -- Across Tab / hunk views, offsets change. Match exact blob coordinates.
       local lines=targets[a.path] or {}

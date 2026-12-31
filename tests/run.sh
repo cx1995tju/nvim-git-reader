@@ -21,7 +21,7 @@ printf 'first\nnew line\nlast\n' > 'b file.txt'
 git commit -qam 'fix input order'
 printf 'hello\n' > another
 git add .
-git commit -qm 'fix another'
+git commit -qsm 'fix another'
 printf 'uncommitted\n' >> another
 printf 'local\n' > unstaged
 git status --porcelain > "$t/before"
@@ -54,7 +54,7 @@ printf 'unrelated change\n' > aaa
 printf 'unrelated change\n' > zzz
 awk 'BEGIN { for(i=1;i<=45;i++) print (i==3 ? "other hunk" : i==40 ? "target change" : "line " i) }' > '目标 file.txt'
 git add aaa zzz '目标 file.txt'
-git commit -qm 'focus edit' -m 'explanation in body'
+git commit -qsm 'focus edit' -m 'explanation in body'
 (
   export GIT_INDEX_FILE="$t/drop-index"
   git read-tree HEAD

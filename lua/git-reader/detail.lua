@@ -23,21 +23,42 @@ local function hunks(diff, loc, ranges)
   return starts,keep,first
 end
 
+-- git.meta returns the full SHA, author/date, a blank line, then the raw message.
+local function summary(model,raw)
+  local count=#model.files
+  local byline=raw[2]:gsub(':%d%d [+-]%d%d%d%d$','')
+  local last=#raw
+  while last>=5 and (raw[last]:match('^%s*$') or raw[last]:lower():match('^signed%-off%-by:%s')) do
+    last=last-1
+  end
+  local title=raw[4] or ''
+  local lines={title~='' and title or '(no subject)',
+    byline..'  ·  '..count..(count==1 and ' file changed' or ' files changed'),''}
+  local first=5
+  while first<=last and raw[first]:match('^%s*$') do first=first+1 end
+  if first<=last then
+    vim.list_extend(lines,raw,first,last)
+    lines[#lines+1]=''
+  end
+  -- Old Markdown notes used absolute rows in the unabridged layout.
+  model.legacy_first_file=#raw+2+(model.focus and 1 or 0)
+  model.first_file=#lines+1
+  model.body_start=first
+  model.raw=raw
+  return lines
+end
+
 local function render(model, header, data)
   local changed, loc, diff = git.parse(data,model.id,model.parent)
-  local lines, locations = header, {}
-  model.lines,model.locations = lines,locations
   model.files = model.files or changed
+  local lines, locations = summary(model,header), {}
+  model.lines,model.locations = lines,locations
   local focus = model.focus
-  lines[#lines+1] = ''
-  if focus then
-    lines[#lines+1] = ('本次变更 %d 个文件  ·  %s'):format(#model.files,ui.clean(focus.path))
-  end
   for _,file in ipairs(changed) do
     lines[#lines+1] = ui.clean(file.text)
     locations[#lines] = file
   end
-  lines[#lines+1] = ''
+  if #changed>0 then lines[#lines+1] = '' end
   model.offset = #lines
   local starts,keep,target = hunks(diff,loc,focus and focus.ranges)
   local h = 0
@@ -52,10 +73,19 @@ local function render(model, header, data)
     end
   end
   if focus then
-    if #diff==0 then lines[#lines+1]='此文件相对当前 parent 无差异' end
+    if #diff==0 then lines[#lines+1]='No changes against this parent' end
     model.row=model.row or model.offset+1
   end
   return model
+end
+
+function M.info(model)
+  local lines={model.raw[1]}
+  for _,id in ipairs(model.parents) do
+    lines[#lines+1]=(id==model.parent and 'parent  ' or '        ')..id
+  end
+  vim.list_extend(lines,model.raw,2)
+  return lines
 end
 
 -- One cancellable request for both the debounced split and the Commit page.
@@ -124,10 +154,14 @@ end
 function M.excerpt(model,row)
   local lines=model.lines
   row=row or model.row
-  if row<=140 then return table.concat(lines,'\n',1,math.min(#lines,150)) end
-  local excerpt=vim.list_slice(lines,1,math.min(40,model.offset))
-  excerpt[#excerpt+1]='…'
-  vim.list_extend(excerpt,vim.list_slice(lines,row-40,row+60))
+  local early=row<=140 and #model.raw+row-model.first_file<150
+  local excerpt=vim.list_slice(model.raw,1,early and 150 or 40)
+  if early then
+    vim.list_extend(excerpt,lines,model.first_file,math.min(#lines,model.first_file+149-#excerpt))
+  else
+    excerpt[#excerpt+1]='…'
+    vim.list_extend(excerpt,lines,math.max(1,row-40),math.min(#lines,row+60))
+  end
   return table.concat(excerpt,'\n')
 end
 

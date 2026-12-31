@@ -49,14 +49,14 @@ local function labels(groups,p)
   return lines,marks
 end
 
-local function show(title,groups,p)
-  local lines,marks=labels(groups,p)
+local function popup(title,lines,marks,key)
   local b=api.nvim_create_buf(false,true)
   vim.bo[b].bufhidden='wipe'
   api.nvim_buf_set_lines(b,0,-1,false,lines)
   vim.bo[b].modifiable=false
-  local width=math.max(40,unpack(vim.tbl_map(vim.fn.strdisplaywidth,lines)))+3
-  width=math.min(width,vim.o.columns-4)
+  local width=40
+  for _,line in ipairs(lines) do width=math.max(width,vim.fn.strdisplaywidth(line)) end
+  width=math.min(width+3,vim.o.columns-4)
   local height=math.min(#lines,math.max(1,vim.o.lines-5))
   local heading=' Git Reader · '..title..' '
   if vim.fn.strdisplaywidth(heading)>width then heading=' '..title..' ' end
@@ -64,7 +64,7 @@ local function show(title,groups,p)
     relative='editor',style='minimal',border='rounded',width=width,height=height,
     row=math.max(0,math.floor((vim.o.lines-height-3)/2)),col=math.floor((vim.o.columns-width)/2),
     title=heading, title_pos='center',
-    footer=' ? Quickstart     q Close ',footer_pos='right',
+    footer=key=='gh' and ' ? Quickstart     q Close ' or ' q Close ',footer_pos='right',
   })
   vim.wo[w].wrap=true
   vim.wo[w].cursorline=false
@@ -72,12 +72,18 @@ local function show(title,groups,p)
   local function close()
     if api.nvim_win_is_valid(w) then api.nvim_win_close(w,true) end
   end
-  for _,key in ipairs({'q','gh','<Esc>'}) do vim.keymap.set('n',key,close,{buffer=b,nowait=true}) end
-  vim.keymap.set('n','?',function()
-    close()
-    vim.cmd.help('git-reader-quickstart')
-  end,{buffer=b,nowait=true,desc='Git Reader · Quickstart'})
+  for _,lhs in ipairs({'q',key,'<Esc>'}) do vim.keymap.set('n',lhs,close,{buffer=b,nowait=true}) end
+  if key=='gh' then
+    vim.keymap.set('n','?',function()
+      close()
+      vim.cmd.help('git-reader-quickstart')
+    end,{buffer=b,nowait=true,desc='Git Reader · Quickstart'})
+  end
   api.nvim_create_autocmd('WinLeave',{buffer=b,once=true,callback=function() vim.schedule(close) end})
+end
+
+function M.info(lines)
+  popup('Commit info',lines,{{'Title',0,0,-1}},'i')
 end
 
 function M.bind(buf,title,groups,p)
@@ -89,6 +95,9 @@ function M.bind(buf,title,groups,p)
       end
     end
   end
-  vim.keymap.set('n','gh',function() show(title,groups,p) end,{buffer=buf,nowait=true,desc='Git Reader · Help'})
+  vim.keymap.set('n','gh',function()
+    local lines,marks=labels(groups,p)
+    popup(title,lines,marks,'gh')
+  end,{buffer=buf,nowait=true,desc='Git Reader · Help'})
 end
 return M

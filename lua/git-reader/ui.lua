@@ -34,6 +34,12 @@ function M.lines(b, lines)
   vim.bo[b].modifiable=false
 end
 
+function M.commit_header(buf)
+  api.nvim_buf_clear_namespace(buf,ns,0,-1)
+  api.nvim_buf_add_highlight(buf,ns,'Title',0,0,-1)
+  api.nvim_buf_add_highlight(buf,ns,'Comment',1,0,-1)
+end
+
 function M.visible(p)
   return p.win and api.nvim_win_is_valid(p.win) and api.nvim_win_get_buf(p.win)==p.buf
 end
@@ -109,7 +115,6 @@ local function open_preview(p)
   local wo=vim.wo[w]
   wo.wrap,wo.number,wo.relativenumber=false,false,false
   wo.signcolumn,wo.foldenable,wo.cursorline='no',false,false
-  wo.winbar='%#Title# Preview %* %= %#Special#gh Help %*'
   local function back()
     if M.visible(p) then api.nvim_set_current_win(p.win) end
   end
@@ -146,6 +151,9 @@ function M.preview(p)
   local b,tick=p.pbuf,p.tick
   notes.clear(b)
   p.preview_item=row
+  local sha=row and row.focus and row.id:sub(1,10) or ''
+  vim.wo[p.pwin].winbar='%#Title# Preview %* '..sha..' %= %#Special#gh Help %*'
+  api.nvim_buf_clear_namespace(b,ns,0,-1)
   if not row then M.lines(b,{}); return end
   M.lines(b,{'  …'})
   vim.defer_fn(function()
@@ -155,6 +163,7 @@ function M.preview(p)
       p.preview_job=nil
       p.preview_ready,p.preview_model=ready,model
       M.lines(b,lines)
+      if model then M.commit_header(b) end
       notes.preview(p)
       vim.bo[b].syntax=syntax or ''
       api.nvim_win_set_cursor(p.pwin,{model and model.row or 1,0})

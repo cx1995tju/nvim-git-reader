@@ -258,16 +258,16 @@ end
 local function display(p,model,anchor)
   p.model,p.files,p.locations=model,model.files,model.locations
   p.parent,p.parents=model.parent,model.parents
-  local label=model.focus and (model.focus.ranges and 'Hunk' or 'File') or 'Full'
-  p.title='Commit  '..short(p.id)..(p.parent and '  ← '..short(p.parent) or '  · root')
-  if p.focus then p.title=p.title..'  '..label..'  '..p.focus.path..'  ·  Tab Toggle diff' end
-  p.detail=p.list and (p.index..'/'..#p.list.results) or ''
+  local label=model.focus and (model.focus.ranges and 'Hunk' or 'File diff') or 'Full diff'
+  p.title=short(p.id)..'  ·  '..label
+  if #p.parents>1 then p.title=p.title..'  ·  parent '..short(p.parent) end
+  p.detail=p.list and ('·  '..p.index..'/'..#p.list.results) or ''
   ui.bar(p)
   ui.lines(p.buf,model.lines)
+  ui.commit_header(p.buf)
   notes.refresh(p)
   vim.bo[p.buf].syntax='git'
-  local row=anchor and anchor.offset
-  if anchor and anchor.patch_line then row=model.offset+anchor.patch_line end
+  local row=anchor and notes.row(model,anchor)
   ui.cursor(p,row or model.row or 1)
 end
 
@@ -316,6 +316,8 @@ commit=function(r,id,list,index,anchor)
   local diff=keys({'Browse',{'<CR>','Open file at line',function()
     local ctx=session.context(r,p)
     if ctx.path then preview(r,ctx) else files(r,p.id,true,p) end
+  end},{'i','Commit info',function()
+    if p.model then help.info(detail.info(p.model)) end
   end},{'P','Choose parent',parents}})
   if focus then
     diff[#diff+1]={'<Tab>','Toggle full diff',ui.safe(function() toggle(p) end)}
@@ -410,7 +412,8 @@ end
 local function path_list(r)
   local rows={}
   for i,page in ipairs(r.stack) do
-    rows[#rows+1]={text=('%02d  %s'):format(i,page.title),index=i}
+    local path=page.focus and ('  '..ui.clean(page.focus.path)) or ''
+    rows[#rows+1]={text=('%02d  %s%s'):format(i,page.title,path),index=i}
   end
   assert(#rows>0,'尚未进入阅读路径')
   local p=list_page(r,'Path','Reading path',function(row) session.back(r,row.index) end)

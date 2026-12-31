@@ -47,6 +47,8 @@ History, File History and Evolution ~
              Check the diff to distinguish a deletion from a move or rewrite.
 
 Commit ~
+  i          Show the full SHA, parents, timestamp and original message.
+             Press i or q to close and keep your place in the diff.
   Enter      Open the file at the current diff line.
   J / K      Read the next or previous commit in the filtered list.
   Tab        Toggle the full diff from File History or Evolution. If a line

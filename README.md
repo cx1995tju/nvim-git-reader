@@ -7,7 +7,7 @@
 在 Git Reader 页面按 `gh` 查看快捷键，再按 `?` 打开 [Quickstart](doc/git-reader.txt)。也可以直接执行 `:help git-reader-quickstart`。
 
 1. 在仓库内按 `<leader>fvv`，输入 `/fix`，按 `Esc` 保留筛选。
-2. `Enter` 读 diff，再在改动行按 `Enter` 读对应文件。删除行进入 parent，新增行进入当前提交。
+2. `Enter` 读 diff，`i` 查看完整 SHA、parent、时间和原始提交说明。再按 `i` 收起。在改动行按 `Enter` 读对应文件。删除行进入 parent，新增行进入当前提交。
 3. `b` 回原 hunk，`J/K` 继续读筛选结果。任一专用页面按 `gh` 看当前快捷键。
 4. 历史文件按原文件名设置 `filetype`，支持依赖 FileType 的插件。需要真实路径时按 `s` 或执行 `:GitReaderSource`。等顶部显示 `Source <SHA>` 再用文件搜索、Neo-tree 或 Git blame。按 `<leader>fvb` 回原位置。
 
